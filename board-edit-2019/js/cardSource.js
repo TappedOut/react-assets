@@ -185,7 +185,7 @@ export class CardSourcePicker extends React.Component {
   render() {
     const {value, listsUrl, idPrefix} = this.props;
     const id = `${idPrefix || 'cs'}-source`;
-    const light = Cookies.get('totheme') === 'light' || Cookies.get('totheme') === 'classic';
+    const light = Cookies.get('totheme') === 'light';  // classic is a dark (brown) theme, like the CardPin checks
     const selectValue = this.state.open ? 'lists' : value.source;
     return (
       <div className="card-source" style={{position: 'relative'}}>

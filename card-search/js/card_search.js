@@ -1,18 +1,16 @@
 import React from 'react';
 import axios from 'axios';
-import Slider from 'react-rangeslider';
-import 'react-rangeslider/lib/index.css';
 import InfiniteScroll from 'react-infinite-scroll-component';
-import {ProgressBar, FormGroup, InputGroup, FormControl, Button, Tabs, Tab} from 'react-bootstrap';
 import Cookies from "js-cookie";
 import CardImages from '../../set-detail/js/components/cardImages.js';
 import CardTable from '../../set-detail/js/components/cardTable.js';
 import CardList from '../../set-detail/js/components/cardList.js';
-import Filter from "../../set-detail/js/components/filters.js";
+import SearchChips from "./components/searchChips.js";
 import FiltersLLM from "./components/filtersLLM.js"
 import LLMResults from "./components/llmResults.js"
 import 'react-select/dist/react-select.css';
 import '../../set-detail/css/set-detail.scss';
+import '../css/card-search.scss';
 const _ = require('lodash');
 
 
@@ -40,13 +38,37 @@ export const readLLMLink = (hash) => {
   }
 }
 
+// Card size (S/M/L) replaces the old 100-500 px slider (the user, 2026-11-29). A card is at least this wide and the
+// grid fills the row; on phones S is two per row, M one, L the full width.
+const SIZES = {s: 165, m: 220, l: 300}
+const PHONE_SIZES = {s: 140, m: 240, l: 360}
+const isPhone = () => window.innerWidth < 768
+const Progress = () => <div className="progress"><div className="progress-bar progress-bar-striped active" role="progressbar" style={{width: '100%'}} /></div>
+
+// The filters as the page's own URL parameters (the names buildFilterDefaults reads), so a search can be shared.
+export const filtersToQuery = (f) => {
+  const p = new URLSearchParams()
+  if (f.name) p.append('name', f.name)
+  ;(f.formats || []).forEach(v => v && p.append('formats', v))
+  _.forOwn(f.colors || {}, (v, c) => {
+    if (v === 1) p.append('color', c.toUpperCase())
+    if (v === -1) p.append('color_exclude', c.toUpperCase())
+  })
+  if (f.type) p.append('type', String(f.type).toLowerCase())
+  if (f.cmc_from !== '' && !isNaN(parseInt(f.cmc_from))) p.append('mana_value_min', f.cmc_from)
+  if (f.cmc_to !== '' && !isNaN(parseInt(f.cmc_to))) p.append('mana_value_max', f.cmc_to)
+  ;['rarity', 'price_from', 'price_to', 'mana_cost', 'subtype', 'rules', 'companion'].forEach(k => { if (f[k]) p.append(k, f[k]) })
+  ;(f.keywords || []).forEach(v => v && p.append('keywords', v))
+  ;(f.sets || []).forEach(v => v && p.append('sets', v))
+  return p.toString()
+}
+
 export default class CardSearchApp extends React.Component {
   constructor(props) {
     super(props);
-    let img_width = localStorage ? parseInt(localStorage.getItem('toImgWidth')) : 300
-    if (!img_width || img_width < 100 || img_width > 500) {
-      img_width = 300
-    }
+    let size = null
+    try { size = localStorage.getItem('toCardSize') } catch (e) {}
+    if (!SIZES[size]) size = isPhone() ? 's' : 'm'
     const filters = this.buildFilterDefaults()
     const llm_link = readLLMLink(window.location.hash)
     const llm_filters = {...this.buildLLMFilterDefaults(), ...(llm_link || {})}
@@ -67,7 +89,7 @@ export default class CardSearchApp extends React.Component {
       order_by: 'name',
       order_dir: '',
       choices: {},
-      images_width: img_width,
+      size: size,
       backsides: {},
       filters: filters,
       llm_filters : llm_filters,
@@ -76,13 +98,11 @@ export default class CardSearchApp extends React.Component {
       llm_votes: {},  // card pk -> 'correct' | 'incorrect': the user's "matches your search?" answers
     }
 
-    if (!llm_default) {
-      this.get_cards(this.state.filters, 'name', 1, true)
-      this.debounced_get_cards = _.debounce(
-        (filters, order, page, get_choices) => this.get_cards(filters, order, page, get_choices),
-        1500
-      )
-    }
+    this.debounced_get_cards = _.debounce(
+      (filters, order, page, get_choices) => this.get_cards(filters, order, page, get_choices),
+      1000
+    )
+    if (!llm_default) this.get_cards(this.state.filters, 'name', 1, true)
   }
 
   componentDidMount() {
@@ -153,6 +173,7 @@ export default class CardSearchApp extends React.Component {
           if (!isNaN(parseInt(value))) filters.cmc_from = value
           break
         case 'cmc_to':
+        case 'mana_value_max':
           if (!isNaN(parseInt(value))) filters.cmc_to = value
           break
         case 'keywords':
@@ -186,6 +207,10 @@ export default class CardSearchApp extends React.Component {
   }
 
   get_cards = (filters, order, page, get_choices) => {
+    if (page === 1 && filters && window.history && window.history.replaceState) {
+      const q = filtersToQuery(filters)
+      window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
+    }
     let initial = {disable_main_inputs: true}
     if (page === 1) initial.loading = true
     this.setState(initial)
@@ -337,12 +362,16 @@ export default class CardSearchApp extends React.Component {
     return spec['ck_price']
   }
 
-  handleImagesMaxWidth = (value) => {
-    this.setState({
-      images_width: value
-    })
-    if (localStorage) localStorage.setItem('toImgWidth', value)
-  };
+  handleSize = (size) => {
+    this.setState({size: size, display: 'images'})
+    try { localStorage.setItem('toCardSize', size); localStorage.setItem('toCardDisplay', 'images') } catch (e) {}
+  }
+
+  // Menus apply when they close (like the old modal's Confirm); clearing a chip applies at once. After setState has
+  // flushed, so the search uses the filters just picked.
+  applyFilters = () => {
+    this.setState({}, () => this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true))
+  }
 
   handleDisplayChange = (val) => {
     this.setState({display: val})
@@ -378,13 +407,11 @@ export default class CardSearchApp extends React.Component {
     this.get_cards({}, `${this.state.order_dir}${this.state.order_by}`, 1, true)
   }
 
-  handleFilterChange = (name, value) => {
+  handleFilterChange = (name, value, silent) => {
     const main_input = _.includes(['colors', 'name'], name)
-    const new_filters = {...this.state.filters, [name]: value}
-    this.setState({
-      filters: new_filters,
-    });
-    if (main_input) this.debounced_get_cards(new_filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
+    this.setState(state => ({filters: {...state.filters, [name]: value}}), () => {
+      if (main_input && !silent) this.debounced_get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
+    })
   }
 
   handleLLMFilterChange = (name, value) => {
@@ -411,62 +438,41 @@ export default class CardSearchApp extends React.Component {
     this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
   }
 
-  renderWidthOrder = (order_opts) => {
-    order_opts = order_opts.map(opt => <option value={opt.value}>{opt.label}</option>)
+  renderResultsBar = (order_opts) => {
+    if (this.state.tab_type === 2) {
+      return this.state.llm_seached && !this.state.loading ?
+        <div className="cs-results-bar"><div className="cs-count">{this.state.llm_specs.length} cards</div></div> : null
+    }
+    const sizes = [['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']]
+    const listView = window.django.is_mobile ? 'list' : 'table'
+    const total = this.state.total_specs || 0
     return (
-      <div style={{"margin-bottom": "15px"}} className="row">
-        {this.state.tab_type === 1 &&
-        <div className="col-lg-2 col-md-2 col-xs-7">
-          <div className="btn-group" role="group" style={{'display': 'flex'}}>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('table')} disabled={this.state.display === 'table'}>Table</button>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('images')} disabled={this.state.display === 'images'}>Images</button>
-            {window.django.is_mobile &&
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('list')} disabled={this.state.display === 'list'}>List</button>}
+      <div className="cs-results-bar">
+        <div className="cs-count" aria-live="polite">
+          {this.state.loading ? 'Searching…' : `${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'}`}
+        </div>
+        <div className="cs-tools">
+          <label className="cs-sort">
+            <span className="sr-only">Sort by</span>
+            <select className="form-control input-sm" onChange={this.handleOrderChange} value={this.state.order_by} aria-label="Sort by">
+              {order_opts.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+            <button type="button" className="btn btn-default btn-sm" onClick={this.handleAscDescChange}
+                    aria-label={this.state.order_dir === '' ? 'Ascending; switch to descending' : 'Descending; switch to ascending'}>
+              <span className={`glyphicon glyphicon-sort-by-attributes${this.state.order_dir === '' ? '' : '-alt'}`} aria-hidden="true"></span>
+            </button>
+          </label>
+          <div className="btn-group btn-group-sm cs-sizes" role="group" aria-label="Card size">
+            {sizes.map(([key, label, name]) => (
+              <button type="button" key={key} aria-label={name} aria-pressed={this.state.display === 'images' && this.state.size === key}
+                      className={`btn btn-default${this.state.display === 'images' && this.state.size === key ? ' active' : ''}`}
+                      onClick={() => this.handleSize(key)}>{label}</button>
+            ))}
+            <button type="button" aria-pressed={this.state.display === listView}
+                    className={`btn btn-default${this.state.display === listView ? ' active' : ''}`}
+                    onClick={() => this.handleDisplayChange(listView)}>List</button>
           </div>
-        </div>}
-        {this.state.tab_type === 1 && 
-          <div className="col-lg-2 col-md-2 col-xs-5">
-            <FormGroup>
-              <InputGroup>
-                <FormControl bsSize="small" componentClass="select" onChange={this.handleOrderChange} value={this.state.order_by}>
-                  {order_opts}
-                </FormControl>
-                <InputGroup.Button>
-                  <Button bsSize="small" onClick={this.handleAscDescChange} style={{'font-size': '16px'}}>
-                    {this.state.order_dir === '' ?
-                      <span className="glyphicon glyphicon-sort-by-attributes" aria-hidden="true"></span>
-                      :
-                      <span className="glyphicon glyphicon-sort-by-attributes-alt" aria-hidden="true"></span>}
-                  </Button>
-                </InputGroup.Button>
-              </InputGroup>
-            </FormGroup>
-          </div>
-        }
-          {this.state.tab_type === 1 &&
-          <div className="col-lg-2 col-md-2 col-xs-8">
-            {this.state.display === 'images' &&
-              <span className="slider-container">
-                <Slider
-                  min={100}
-                  tooltip={false}
-                  max={500}
-                  step={1}
-                  value={this.state.images_width}
-                  onChange={this.handleImagesMaxWidth}
-                />
-              </span>
-            }
-          </div>}
-        {this.state.tab_type === 1 && 
-          <div className="col-lg-2 col-md-2 col-xs-4">{this.state.specs.length} / {this.state.total_specs}</div>
-        }
-        {this.state.tab_type === 2 && this.state.llm_seached && !this.state.loading &&
-          <div className="col-xs-12">{this.state.llm_specs.length} cards</div>
-        }
-        {/* {this.state.tab_type === 2 && 
-          <div className="col-lg-3 col-md-3 col-xs-4"><Feedback specs={this.state.llm_specs} filters={this.state.llm_filters} /></div>
-        } */}
+        </div>
       </div>
     )
   }
@@ -516,7 +522,7 @@ export default class CardSearchApp extends React.Component {
     if (this.state.loading) {
       // Hold a screen while results load, so the footer below doesn't show and then jump down when they arrive
       // (Lighthouse mobile CLS). The loaded page is unchanged.
-      main_content = <div style={{minHeight: '100vh'}}><ProgressBar active now={100} /></div>
+      main_content = <div style={{minHeight: '100vh'}}><Progress /></div>
     } else if (error) {
       main_content = <p style={{'height': '500px'}} dangerouslySetInnerHTML={{ __html: error }} />
     } else if (!this.state.llm_seached && this.state.tab_type === 2) {
@@ -530,7 +536,7 @@ export default class CardSearchApp extends React.Component {
     } else {
       if (this.state.display === 'images') {
         main_content = <CardImages specs={specs} choices={this.state.choices} feedbackCB={feedbackCB} feedback_enabled={this.state.feedback_enabled} votes={this.state.llm_votes}
-                                   width={this.state.images_width} backsides={this.state.backsides} rank_label={''} />;
+                                   width={(isPhone() ? PHONE_SIZES : SIZES)[this.state.size]} fluid backsides={this.state.backsides} rank_label={''} />;
       }
       if (this.state.display === 'table') {
         main_content = <CardTable specs={specs} choices={this.state.choices} backsides={this.state.backsides} 
@@ -547,39 +553,36 @@ export default class CardSearchApp extends React.Component {
           dataLength={this.state.specs.length}
           next={() => this.get_cards(this.state.filters, this.state.order_by, this.state.page, false)}
           hasMore={this.state.specs.length < this.state.total_specs && !this.state.loading}
-          loader={<ProgressBar active now={100} />}
+          loader={<Progress />}
         >
           {main_content}
         </InfiniteScroll>
       )
     }
     
-    const widthOrder = this.renderWidthOrder(order_opts)
+    const tabs = [[1, 'Search'], [2, 'LLM Search']]
     return (
-      <div>
-        <div className="row">
-          <div className="col-lg-6 col-xs-12">
-            <Tabs
-              activeKey={this.state.tab_type}
-              onSelect={this.handleTabTypeChange}
-            >
-              <Tab eventKey={1} title="Search">
-                <Filter filters={this.state.filters} choices={this.state.choices} filterChange={this.handleFilterChange}
-                        resetFilters={this.resetFilters} modalCloseCB={this.handleFilterModalClose} disableInputs={this.state.disable_main_inputs}/>
-              </Tab>
-              <Tab eventKey={2} title="LLM Search">
-                <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs} 
-                            filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
-              </Tab>
-            </Tabs>
-          </div>
-        </div>
-        {widthOrder}
-        <div className="row">
-          <div className="col-lg-12">
-            {main_content}
-          </div>
-        </div>
+      <div className="cs-app">
+        <ul className="nav nav-tabs cs-tabs" role="tablist">
+          {tabs.map(([key, title]) => (
+            <li role="presentation" key={key} className={this.state.tab_type === key ? 'active' : ''}>
+              <a href="#" role="tab" aria-selected={this.state.tab_type === key}
+                 onClick={e => { e.preventDefault(); this.handleTabTypeChange(key) }}>{title}</a>
+            </li>
+          ))}
+        </ul>
+        {this.state.tab_type === 1 ?
+          <SearchChips filters={this.state.filters} choices={this.state.choices} filterChange={this.handleFilterChange}
+                       resetFilters={this.resetFilters} onApply={this.applyFilters} onMenuClose={this.applyFilters}
+                       disabled={false} />
+          :
+          <div className="row"><div className="col-lg-6 col-xs-12">
+            <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs}
+                        filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
+          </div></div>
+        }
+        {this.renderResultsBar(order_opts)}
+        {main_content}
       </div>
     )
   }

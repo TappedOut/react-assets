@@ -1,0 +1,233 @@
+import React from 'react';
+const _ = require('lodash');
+
+// Card search's filters as a search bar plus a row of chips (the user's pick, 2026-11-29: "Variant A"). One chip per
+// filter; a chip opens a small menu (a bottom sheet on phones), an active chip shows its value and an x. Colours are
+// one chip with the six mana symbols: tap once to include, again to exclude, again to clear (the old include/exclude
+// pairs). Same filter state, names and API as before; this file only replaces how they're shown.
+
+export const COLOR_ORDER = ['w', 'u', 'b', 'r', 'g', 'c']
+const COLOR_NAMES = {w: 'White', u: 'Blue', b: 'Black', r: 'Red', g: 'Green', c: 'Colorless'}
+const STATE_NAMES = {'1': 'included', '-1': 'excluded', '0': 'any'}
+const MV_QUICK = [[0, 1, '0–1'], [2, 2, '2'], [3, 3, '3'], [4, 4, '4'], [5, '', '5+']]
+
+const labelOf = (opts, value) => {
+  const hit = _.find(opts || [], o => String(o.value) === String(value))
+  return hit ? hit.label : value
+}
+
+const shortList = (opts, values) => {
+  if (!values || !values.length) return ''
+  const first = labelOf(opts, values[0])
+  return values.length > 1 ? `${first} +${values.length - 1}` : first
+}
+
+const range = (from, to, unit) => {
+  const a = from !== '' && from !== null && from !== undefined ? `${unit || ''}${from}` : ''
+  const b = to !== '' && to !== null && to !== undefined ? `${unit || ''}${to}` : ''
+  if (a && b) return a === b ? a : `${a}–${b}`
+  if (a) return `${a}+`
+  if (b) return `≤ ${b}`
+  return ''
+}
+
+// What each chip shows when it's set (empty string = not set).
+export const chipValues = (f, choices) => ({
+  type: f.type ? labelOf(choices.type_opts, f.type) : '',
+  formats: f.formats && f.formats.length ? `Legal in ${shortList(choices.format_opts, f.formats)}` : '',
+  mana_value: range(f.cmc_from, f.cmc_to) ? `MV ${range(f.cmc_from, f.cmc_to)}` : '',
+  rarity: f.rarity ? labelOf(choices.rarity_opts, f.rarity) : '',
+  sets: shortList(choices.set_opts, f.sets),
+  price: range(f.price_from, f.price_to, '$'),
+  more: [f.subtype, f.rules, f.mana_cost, f.companion].filter(Boolean).length + (f.keywords || []).length,
+})
+
+export const activeCount = (f, choices) => {
+  const v = chipValues(f, choices)
+  const colors = _.values(f.colors || {}).filter(x => x !== 0).length ? 1 : 0
+  return colors + ['type', 'formats', 'mana_value', 'rarity', 'sets', 'price'].filter(k => v[k]).length + (v.more ? 1 : 0)
+}
+
+// A searchable list of options; single or multiple choice.
+class OptionList extends React.Component {
+  state = {q: ''}
+
+  render() {
+    const {opts, value, multi, onPick, placeholder} = this.props
+    const selected = multi ? (value || []).map(String) : (value ? [String(value)] : [])
+    const q = this.state.q.trim().toLowerCase()
+    let shown = opts || []
+    if (q) shown = shown.filter(o => String(o.label).toLowerCase().indexOf(q) >= 0)
+    const many = (opts || []).length > 12
+    return (
+      <div className="cs-list">
+        {many && <input className="form-control input-sm cs-list-q" placeholder={placeholder || 'Find…'} value={this.state.q}
+                        autoFocus onChange={e => this.setState({q: e.target.value})} aria-label={placeholder || 'Find'} />}
+        <div className="cs-list-items" role="listbox" aria-multiselectable={multi ? 'true' : 'false'}>
+          {shown.slice(0, 200).map(o => {
+            const on = selected.indexOf(String(o.value)) >= 0
+            return (
+              <button type="button" key={o.value} role="option" aria-selected={on} className={`cs-opt${on ? ' on' : ''}`}
+                      onClick={() => {
+                        if (!multi) return onPick(on ? '' : o.value)
+                        const next = on ? selected.filter(v => v !== String(o.value)) : selected.concat([String(o.value)])
+                        onPick(next)
+                      }}>
+                <span className="cs-check" aria-hidden="true">{on ? '✓' : ''}</span>{o.label}
+              </button>
+            )
+          })}
+          {!shown.length && <div className="cs-empty">No match</div>}
+        </div>
+      </div>
+    )
+  }
+}
+
+export default class SearchChips extends React.Component {
+  state = {open: null}
+
+  componentDidMount() {
+    document.addEventListener('mousedown', this.onOutside)
+    document.addEventListener('keydown', this.onKey)
+  }
+
+  componentWillUnmount() {
+    document.removeEventListener('mousedown', this.onOutside)
+    document.removeEventListener('keydown', this.onKey)
+  }
+
+  onOutside = (e) => {
+    if (this.state.open && this.node && !this.node.contains(e.target)) this.close()
+  }
+
+  onKey = (e) => {
+    if (e.key === 'Escape' && this.state.open) this.close()
+  }
+
+  close = () => {
+    const was = this.state.open
+    this.setState({open: null})
+    if (was && this.props.onMenuClose) this.props.onMenuClose(was)
+  }
+
+  toggle = (name) => {
+    if (this.state.open === name) return this.close()
+    if (this.state.open && this.props.onMenuClose) this.props.onMenuClose(this.state.open)
+    this.setState({open: name})
+  }
+
+  set = (name, value) => this.props.filterChange(name, value)
+
+  cycleColor = (c) => {
+    const colors = {...this.props.filters.colors}
+    colors[c] = colors[c] === 0 ? 1 : (colors[c] === 1 ? -1 : 0)
+    this.props.filterChange('colors', colors)
+  }
+
+  clear = (keys) => {
+    keys.forEach(k => {
+      const empty = Array.isArray(this.props.filters[k]) ? [] : ''
+      this.props.filterChange(k, empty, true)
+    })
+    this.props.onApply()
+  }
+
+  renderChip(name, label, value, menu, clearKeys) {
+    const open = this.state.open === name
+    return (
+      <span className="cs-chip-wrap" key={name}>
+        <button type="button" className={`cs-chip${value ? ' on' : ''}${open ? ' open' : ''}`} aria-expanded={open}
+                aria-haspopup="true" onClick={() => this.toggle(name)} disabled={this.props.disabled}>
+          {value || label}{!value && <span className="cs-caret" aria-hidden="true">▾</span>}
+        </button>
+        {value && <button type="button" className="cs-chip-x" aria-label={`Clear ${label}`} onClick={() => this.clear(clearKeys)}>×</button>}
+        {open && (
+          <div className="dropdown-menu cs-pop" role="dialog" aria-label={label}>
+            <div className="cs-pop-head"><b>{label}</b><button type="button" className="cs-done" onClick={this.close}>Done</button></div>
+            {menu}
+          </div>
+        )}
+      </span>
+    )
+  }
+
+  numberPair(fromKey, toKey, fromLabel, toLabel, step) {
+    const f = this.props.filters
+    return (
+      <div className="cs-pair">
+        <input type="number" min="0" step={step || 1} className="form-control input-sm" placeholder={fromLabel} aria-label={fromLabel}
+               value={f[fromKey]} onChange={e => this.set(fromKey, e.target.value)} />
+        <span aria-hidden="true">–</span>
+        <input type="number" min="0" step={step || 1} className="form-control input-sm" placeholder={toLabel} aria-label={toLabel}
+               value={f[toKey]} onChange={e => this.set(toKey, e.target.value)} />
+      </div>
+    )
+  }
+
+  render() {
+    const f = this.props.filters
+    const choices = this.props.choices || {}
+    const v = chipValues(f, choices)
+    const anyColor = _.values(f.colors || {}).some(x => x !== 0)
+    const any = activeCount(f, choices) > 0 || !!f.name
+    const pick = (name) => (value) => { this.set(name, value) }
+
+    return (
+      <div className="cs-search" ref={n => { this.node = n }}>
+        <div className="cs-bar">
+          <span className="glyphicon glyphicon-search cs-bar-icon" aria-hidden="true"></span>
+          <input type="search" name="name" className="cs-bar-input" placeholder="Search cards by name" aria-label="Search cards by name"
+                 value={f.name} onChange={e => this.props.filterChange('name', e.target.value)} disabled={this.props.disabled}
+                 autoComplete="off" />
+          {f.name && <button type="button" className="cs-bar-clear" aria-label="Clear the search" onClick={() => this.clear(['name'])}>×</button>}
+        </div>
+        <div className="cs-chips" role="group" aria-label="Filters">
+          <span className={`cs-chip cs-colors${anyColor ? ' on' : ''}`} role="group" aria-label="Colours: tap to include, again to exclude">
+            {COLOR_ORDER.map(c => {
+              const st = (f.colors || {})[c] || 0
+              return (
+                <button type="button" key={c} className={`cs-pip cs-pip-${st === 1 ? 'in' : (st === -1 ? 'out' : 'any')}`}
+                        onClick={() => this.cycleColor(c)} disabled={this.props.disabled}
+                        aria-label={`${COLOR_NAMES[c]}: ${STATE_NAMES[st]}`} title={`${COLOR_NAMES[c]}: ${STATE_NAMES[st]}`}>
+                  <i className={`ms ms-${c} ms-cost`} aria-hidden="true"></i>
+                </button>
+              )
+            })}
+          </span>
+          {this.renderChip('type', 'Type', v.type,
+            <OptionList opts={choices.type_opts} value={f.type} onPick={(x) => { pick('type')(x); this.close() }} />, ['type'])}
+          {this.renderChip('formats', 'Format', v.formats,
+            <OptionList opts={choices.format_opts} value={f.formats} multi onPick={pick('formats')} placeholder="Find a format" />, ['formats'])}
+          {this.renderChip('mana_value', 'Mana value', v.mana_value,
+            <div>
+              <div className="cs-quick">
+                {MV_QUICK.map(([a, b, l]) => (
+                  <button type="button" key={l} className={`cs-opt-inline${String(f.cmc_from) === String(a) && String(f.cmc_to) === String(b) ? ' on' : ''}`}
+                          onClick={() => { this.set('cmc_from', String(a)); this.set('cmc_to', String(b)) }}>{l}</button>
+                ))}
+              </div>
+              {this.numberPair('cmc_from', 'cmc_to', 'From', 'To')}
+            </div>, ['cmc_from', 'cmc_to'])}
+          {this.renderChip('rarity', 'Rarity', v.rarity,
+            <OptionList opts={choices.rarity_opts} value={f.rarity} onPick={(x) => { pick('rarity')(x); this.close() }} />, ['rarity'])}
+          {choices.set_opts && this.renderChip('sets', 'Set', v.sets,
+            <OptionList opts={choices.set_opts} value={f.sets} multi onPick={pick('sets')} placeholder="Find a set" />, ['sets'])}
+          {this.renderChip('price', 'Price', v.price,
+            this.numberPair('price_from', 'price_to', 'From $', 'To $', '0.01'), ['price_from', 'price_to'])}
+          {this.renderChip('more', 'More', v.more ? `More · ${v.more}` : '',
+            <div className="cs-more">
+              <label>Rules text<input className="form-control input-sm" name="rules" value={f.rules} onChange={e => this.set('rules', e.target.value)} /></label>
+              <label>Subtype<input className="form-control input-sm" name="subtype" value={f.subtype} onChange={e => this.set('subtype', e.target.value)} /></label>
+              <label>Mana cost<input className="form-control input-sm" name="mana_cost" placeholder="e.g. 2RR" value={f.mana_cost} onChange={e => this.set('mana_cost', e.target.value)} /></label>
+              <div className="cs-more-label">Keywords</div>
+              <OptionList opts={choices.kw_opts} value={f.keywords} multi onPick={pick('keywords')} placeholder="Find a keyword" />
+              <div className="cs-more-label">Companion</div>
+              <OptionList opts={choices.companion_opts} value={f.companion} onPick={pick('companion')} />
+            </div>, ['rules', 'subtype', 'mana_cost', 'keywords', 'companion'])}
+          {any && <button type="button" className="cs-clear-all" onClick={this.props.resetFilters}>Clear all</button>}
+        </div>
+      </div>
+    )
+  }
+}

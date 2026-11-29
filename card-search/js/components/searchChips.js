@@ -63,11 +63,11 @@ class OptionList extends React.Component {
       <div className="cs-list">
         {many && <input className="form-control input-sm cs-list-q" placeholder={placeholder || 'Find…'} value={this.state.q}
                         autoFocus onChange={e => this.setState({q: e.target.value})} aria-label={placeholder || 'Find'} />}
-        <div className="cs-list-items" role="listbox" aria-multiselectable={multi ? 'true' : 'false'}>
+        <div className="cs-list-items" role="group">
           {shown.slice(0, 200).map(o => {
             const on = selected.indexOf(String(o.value)) >= 0
             return (
-              <button type="button" key={o.value} role="option" aria-selected={on} className={`cs-opt${on ? ' on' : ''}`}
+              <button type="button" key={o.value} aria-pressed={on} className={`cs-opt${on ? ' on' : ''}`}
                       onClick={() => {
                         if (!multi) return onPick(on ? '' : o.value)
                         const next = on ? selected.filter(v => v !== String(o.value)) : selected.concat([String(o.value)])
@@ -86,6 +86,7 @@ class OptionList extends React.Component {
 
 export default class SearchChips extends React.Component {
   state = {open: null}
+  chips = {}
 
   componentDidMount() {
     document.addEventListener('mousedown', this.onOutside)
@@ -98,16 +99,19 @@ export default class SearchChips extends React.Component {
   }
 
   onOutside = (e) => {
-    if (this.state.open && this.node && !this.node.contains(e.target)) this.close()
+    // a click elsewhere: close, and leave focus where the click put it
+    if (this.state.open && this.node && !this.node.contains(e.target)) this.close(false)
   }
 
   onKey = (e) => {
     if (e.key === 'Escape' && this.state.open) this.close()
   }
 
-  close = () => {
+  // refocus: put focus back on the menu's chip (Done, Escape, a pick), so keyboard and screen-reader users keep their place
+  close = (refocus = true) => {
     const was = this.state.open
     this.setState({open: null})
+    if (was && refocus && this.chips[was]) this.chips[was].focus()
     if (was && this.props.onMenuClose) this.props.onMenuClose(was)
   }
 
@@ -137,14 +141,14 @@ export default class SearchChips extends React.Component {
     const open = this.state.open === name
     return (
       <span className="cs-chip-wrap" key={name}>
-        <button type="button" className={`cs-chip${value ? ' on' : ''}${open ? ' open' : ''}`} aria-expanded={open}
+        <button type="button" ref={n => { this.chips[name] = n }} className={`cs-chip${value ? ' on' : ''}${open ? ' open' : ''}`} aria-expanded={open}
                 aria-haspopup="true" onClick={() => this.toggle(name)} disabled={this.props.disabled}>
           {value || label}{!value && <span className="cs-caret" aria-hidden="true">▾</span>}
         </button>
         {value && <button type="button" className="cs-chip-x" aria-label={`Clear ${label}`} onClick={() => this.clear(clearKeys)}>×</button>}
         {open && (
           <div className="dropdown-menu cs-pop" role="dialog" aria-label={label}>
-            <div className="cs-pop-head"><b>{label}</b><button type="button" className="cs-done" onClick={this.close}>Done</button></div>
+            <div className="cs-pop-head"><b>{label}</b><button type="button" className="cs-done" onClick={() => this.close()}>Done</button></div>
             {menu}
           </div>
         )}

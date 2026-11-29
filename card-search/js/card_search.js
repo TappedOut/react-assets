@@ -45,9 +45,15 @@ const PHONE_SIZES = {s: 140, m: 240, l: 360}
 const isPhone = () => window.innerWidth < 768
 const Progress = () => <div className="progress"><div className="progress-bar progress-bar-striped active" role="progressbar" style={{width: '100%'}} /></div>
 
-// The filters as the page's own URL parameters (the names buildFilterDefaults reads), so a search can be shared.
-export const filtersToQuery = (f) => {
-  const p = new URLSearchParams()
+// The page's own filter parameters (the names buildFilterDefaults reads). Only these are rewritten: anything else in
+// the address (utm_*, gclid, ref...) is kept, so GA4 still sees a campaign visit's attribution (Tess's review).
+export const FILTER_PARAMS = ['name', 'formats', 'color', 'color_exclude', 'type', 'mana_value_min', 'mana_value_max', 'cmc_to',
+  'rarity', 'price_from', 'price_to', 'mana_cost', 'subtype', 'rules', 'companion', 'keywords', 'sets']
+
+// The filters as the page's own URL parameters, so a search can be shared; other parameters are left as they are.
+export const filtersToQuery = (f, current) => {
+  const p = new URLSearchParams(current || '')
+  FILTER_PARAMS.forEach(k => p.delete(k))
   if (f.name) p.append('name', f.name)
   ;(f.formats || []).forEach(v => v && p.append('formats', v))
   _.forOwn(f.colors || {}, (v, c) => {
@@ -208,7 +214,7 @@ export default class CardSearchApp extends React.Component {
 
   get_cards = (filters, order, page, get_choices) => {
     if (page === 1 && filters && window.history && window.history.replaceState) {
-      const q = filtersToQuery(filters)
+      const q = filtersToQuery(filters, window.location.search)
       window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
     }
     let initial = {disable_main_inputs: true}

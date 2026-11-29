@@ -235,7 +235,7 @@ class SetDetailApp extends React.Component {
       if (this.state.filters.keywords.length) {
         let slugified_kws = card.keywords.map((kw) => _.kebabCase(kw))
         if (backside && backside.keywords && backside.keywords.length) {
-          slugified_kws = slugified_kws.concat(card.keywords.map((kw) => _.kebabCase(kw)))
+          slugified_kws = slugified_kws.concat((backside.keywords || []).map((kw) => _.kebabCase(kw)))
         }
         _.forEach(this.state.filters.keywords, (kw) =>{
           keep = keep && _.includes(slugified_kws, kw)

@@ -1,14 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import axios from 'axios';
-import Slider from 'react-rangeslider';
 import '../css/set-detail.scss';
-import 'react-rangeslider/lib/index.css';
-import {ProgressBar} from 'react-bootstrap'
+import '../../card-search/css/card-search.scss';
 import CardImages from './components/cardImages.js';
 import CardTable from './components/cardTable.js';
 import CardList from './components/cardList.js';
-import Filter from "./components/filters";
+import SearchChips from '../../card-search/js/components/searchChips.js';
 import 'react-select/dist/react-select.css';
 const _ = require('lodash');
 
@@ -26,13 +24,19 @@ const COLOR_ORDER = {
 }
 
 
+// Card size S/M/L (the same as card search, the user's pick 2026-11-29: "set pages follow"), replacing the slider.
+const SIZES = {s: 165, m: 220, l: 300}
+const PHONE_SIZES = {s: 140, m: 240, l: 360}
+const isPhone = () => window.innerWidth < 768
+const Progress = () => <div className="progress"><div className="progress-bar progress-bar-striped active" role="progressbar" style={{width: '100%'}} /></div>
+
+
 class SetDetailApp extends React.Component {
   constructor(props) {
     super(props);
-    let img_width = localStorage ? parseInt(localStorage.getItem('toImgWidth')) : 300
-    if (!img_width || img_width < 100 || img_width > 500) {
-      img_width = 300
-    }
+    let size = null
+    try { size = localStorage.getItem('toCardSize') } catch (e) {}
+    if (!SIZES[size]) size = isPhone() ? 's' : 'm'
     this.state = {
       specs: [],
       loading: true,
@@ -41,7 +45,7 @@ class SetDetailApp extends React.Component {
       api_error: '',
       order_by: 'name',
       choices: {},
-      images_width: img_width,
+      size: size,
       backsides: {},
       filters: {
         name: '',
@@ -113,12 +117,10 @@ class SetDetailApp extends React.Component {
     return spec['ck_price']
   }
 
-  handleImagesMaxWidth = (value) => {
-    this.setState({
-      images_width: value
-    })
-    if (localStorage) localStorage.setItem('toImgWidth', value)
-  };
+  handleSize = (size) => {
+    this.setState({size: size, display: 'images'})
+    try { localStorage.setItem('toCardSize', size); localStorage.setItem('toCardDisplay', 'images') } catch (e) {}
+  }
 
   handleDisplayChange = (val) => {
     this.setState({display: val})
@@ -276,8 +278,8 @@ class SetDetailApp extends React.Component {
       companion: '',
       keywords: []
     }
+    // render() filters with the new state; filterCards takes the cards, and calling it with the filters threw
     this.setState({filters: empty})
-    this.filterCards(empty)
   }
 
   handleFilterChange = (name, value) => {
@@ -335,51 +337,33 @@ class SetDetailApp extends React.Component {
     return ordered
   }
 
-  renderWidthOrder = (order_opts, filtered_count) => {
-    order_opts = order_opts.map(opt => <option value={opt.value}>{opt.label}</option>)
+  renderResultsBar = (order_opts, filtered_count) => {
+    const sizes = [['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']]
+    const listView = window.django.is_mobile ? 'list' : 'table'
+    const total = this.state.specs.length
     return (
-      <div style={{"margin-bottom": "15px"}} className="row">
-        <div className="col-lg-2 col-md-2 col-xs-7">
-          <div className="btn-group" role="group" style={{'display': 'flex'}}>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('table')} disabled={this.state.display === 'table'}>Table</button>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('images')} disabled={this.state.display === 'images'}>Images</button>
-            {window.django.is_mobile &&
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('list')} disabled={this.state.display === 'list'}>List</button>}
+      <div className="cs-results-bar">
+        <div className="cs-count" aria-live="polite">
+          {this.state.loading ? 'Loading…' : (filtered_count === total ? `${total} cards` : `${filtered_count} of ${total} cards`)}
+        </div>
+        <div className="cs-tools">
+          <label className="cs-sort cs-sort-single">
+            <span className="sr-only">Sort by</span>
+            <select onChange={this.handleOrderChange} value={this.state.order_by} className="form-control input-sm" aria-label="Sort cards">
+              {order_opts.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+          </label>
+          <div className="btn-group btn-group-sm cs-sizes" role="group" aria-label="Card size">
+            {sizes.map(([key, label, name]) => (
+              <button type="button" key={key} aria-label={name} aria-pressed={this.state.display === 'images' && this.state.size === key}
+                      className={`btn btn-default${this.state.display === 'images' && this.state.size === key ? ' active' : ''}`}
+                      onClick={() => this.handleSize(key)}>{label}</button>
+            ))}
+            <button type="button" aria-pressed={this.state.display === listView}
+                    className={`btn btn-default${this.state.display === listView ? ' active' : ''}`}
+                    onClick={() => this.handleDisplayChange(listView)}>List</button>
           </div>
         </div>
-        <div className="col-lg-2 col-md-2 col-xs-5">
-          <select onChange={this.handleOrderChange} className="form-control input-sm" aria-label="Sort cards">
-            {order_opts}
-          </select>
-        </div>
-        <div className="col-lg-2 col-md-2 col-xs-8">
-          {this.state.display === 'images' &&
-            <span className="slider-container" ref={(el) => {
-              // react-rangeslider puts aria-value* on the outer div (no role) but keyboard focus on the handle.
-              // Move the slider semantics to the handle. This ref runs on every render, so it re-syncs the value.
-              const outer = el && el.querySelector('.rangeslider')
-              const handle = el && el.querySelector('.rangeslider__handle')
-              if (outer && handle) {
-                ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-orientation'].forEach(a => {
-                  const v = outer.getAttribute(a)
-                  if (v !== null) { handle.setAttribute(a, v); outer.removeAttribute(a) }
-                })
-                handle.setAttribute('role', 'slider')
-                handle.setAttribute('aria-label', 'Card image size')
-              }
-            }}>
-              <Slider
-                min={100}
-                tooltip={false}
-                max={500}
-                step={1}
-                value={this.state.images_width}
-                onChange={this.handleImagesMaxWidth}
-              />
-            </span>
-          }
-        </div>
-        <div className="col-lg-2 col-md-2 col-xs-4">{filtered_count} / {this.state.specs.length}</div>
       </div>
     )
   }
@@ -404,7 +388,7 @@ class SetDetailApp extends React.Component {
     let filtered_specs = this.orderCards(this.filterCards(this.state.specs))
 
     if (this.state.loading) {
-      main_content = <ProgressBar active now={100} />
+      main_content = <Progress />
     } else if (!filtered_specs.length) {
       main_content = <p style={{'height': '500px'}}>No cards found</p>
     } else {
@@ -426,8 +410,8 @@ class SetDetailApp extends React.Component {
         return spec
       })
       if (this.state.display === 'images') {
-        main_content = <CardImages specs={filtered_specs} choices={this.state.choices} default_tla={SET_TLA}
-                                   width={this.state.images_width} backsides={this.state.backsides} rank_label={rank_label} />;
+        main_content = <CardImages specs={filtered_specs} choices={this.state.choices} default_tla={SET_TLA} fluid
+                                   width={(isPhone() ? PHONE_SIZES : SIZES)[this.state.size]} backsides={this.state.backsides} rank_label={rank_label} />;
       }
       if (this.state.display === 'table') {
         main_content = <CardTable specs={filtered_specs} choices={this.state.choices} backsides={this.state.backsides} rank_label={rank_label} default_tla={SET_TLA} />
@@ -436,16 +420,13 @@ class SetDetailApp extends React.Component {
         main_content = <CardList specs={filtered_specs} choices={this.state.choices} backsides={this.state.backsides} rank_label={rank_label} />;
       }
     }
-    const widthOrder = this.renderWidthOrder(order_opts, filtered_specs.length)
+    // The set page filters in the browser (the whole set is loaded), so every chip applies at once: no apply step.
     return (
-      <div>
-        <Filter filters={this.state.filters} choices={this.state.choices} filterChange={this.handleFilterChange} resetFilters={this.resetFilters} modalCloseCB={() => {}} disableInputs={this.state.loading} />
-        {widthOrder}
-        <div className="row">
-          <div className="col-lg-12">
-            {main_content}
-          </div>
-        </div>
+      <div className="cs-app">
+        <SearchChips filters={this.state.filters} choices={{...this.state.choices, set_opts: null}} filterChange={this.handleFilterChange}
+                     resetFilters={this.resetFilters} onApply={() => {}} onMenuClose={() => {}} disabled={this.state.loading} />
+        {this.renderResultsBar(order_opts, filtered_specs.length)}
+        {main_content}
       </div>
     )
   }

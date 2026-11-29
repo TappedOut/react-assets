@@ -118,7 +118,19 @@ export default class SearchChips extends React.Component {
   toggle = (name) => {
     if (this.state.open === name) return this.close()
     if (this.state.open && this.props.onMenuClose) this.props.onMenuClose(this.state.open)
-    this.setState({open: name})
+    // The menu is drawn outside the chip row (on phones the row is a masked scroller, which would clip it and keep it
+    // under the results), anchored under its chip on desktop.
+    let left = 0
+    const chip = this.chips[name]
+    if (chip && this.node) {
+      const box = this.node.getBoundingClientRect()
+      left = Math.max(0, Math.min(chip.getBoundingClientRect().left - box.left, box.width - 340))
+    }
+    // Phones: the sheet sits above the sticky ad footer when there is one (the ad is left as it is).
+    let lift = 0
+    const foot = document.querySelector('.sticky-ad-footer')
+    if (foot && getComputedStyle(foot).display !== 'none') lift = Math.round(foot.getBoundingClientRect().height)
+    this.setState({open: name, anchorLeft: left, lift: lift})
   }
 
   set = (name, value) => this.props.filterChange(name, value)
@@ -139,6 +151,7 @@ export default class SearchChips extends React.Component {
 
   renderChip(name, label, value, menu, clearKeys) {
     const open = this.state.open === name
+    if (open) this.openMenu = this.renderMenu(label, menu)
     return (
       <span className="cs-chip-wrap" key={name}>
         <button type="button" ref={n => { this.chips[name] = n }} className={`cs-chip${value ? ' on' : ''}${open ? ' open' : ''}`} aria-expanded={open}
@@ -146,13 +159,16 @@ export default class SearchChips extends React.Component {
           {value || label}{!value && <span className="cs-caret" aria-hidden="true">▾</span>}
         </button>
         {value && <button type="button" className="cs-chip-x" aria-label={`Clear ${label}`} onClick={() => this.clear(clearKeys)}>×</button>}
-        {open && (
-          <div className="dropdown-menu cs-pop" role="dialog" aria-label={label}>
-            <div className="cs-pop-head"><b>{label}</b><button type="button" className="cs-done" onClick={() => this.close()}>Done</button></div>
-            {menu}
-          </div>
-        )}
       </span>
+    )
+  }
+
+  renderMenu(label, menu) {
+    return (
+      <div className="dropdown-menu cs-pop" role="dialog" aria-label={label} style={{left: this.state.anchorLeft || 0, '--cs-lift': `${this.state.lift || 0}px`}}>
+        <div className="cs-pop-head"><b>{label}</b><button type="button" className="cs-done" onClick={() => this.close()}>Done</button></div>
+        {menu}
+      </div>
     )
   }
 
@@ -176,6 +192,7 @@ export default class SearchChips extends React.Component {
     const anyColor = _.values(f.colors || {}).some(x => x !== 0)
     const any = activeCount(f, choices) > 0 || !!f.name
     const pick = (name) => (value) => { this.set(name, value) }
+    this.openMenu = null
 
     return (
       <div className="cs-search" ref={n => { this.node = n }}>
@@ -231,6 +248,7 @@ export default class SearchChips extends React.Component {
             </div>, ['rules', 'subtype', 'mana_cost', 'keywords', 'companion'])}
           {any && <button type="button" className="cs-clear-all" onClick={this.props.resetFilters}>Clear all</button>}
         </div>
+        {this.openMenu}
       </div>
     )
   }

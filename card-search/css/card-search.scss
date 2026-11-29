@@ -7,7 +7,7 @@ $accent: #3a7bd5;
 .cs-app { padding-bottom: 20px; }
 .cs-tabs { margin-bottom: 12px; }
 
-.cs-search { position: relative; margin-bottom: 4px; }
+.cs-search { position: relative; z-index: 30; margin-bottom: 4px; }  // its menus above the results
 
 .cs-bar {
   display: flex; align-items: center; gap: 10px;
@@ -61,7 +61,7 @@ $accent: #3a7bd5;
 
 // Menus: the theme's dropdown-menu look; anchored under the chip on desktop, a bottom sheet on phones.
 .cs-pop {
-  display: block; top: calc(100% + 6px); left: 0; min-width: 260px; max-width: 340px; padding: 10px 12px 12px;
+  display: block; top: calc(100% + 2px); min-width: 260px; max-width: 340px; padding: 10px 12px 12px;
   border-radius: 10px; z-index: 1050;
 }
 .cs-pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -99,6 +99,7 @@ $accent: #3a7bd5;
 .cs-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cs-sort { display: inline-flex; margin: 0; font-weight: normal; select { width: auto; border-top-right-radius: 0; border-bottom-right-radius: 0; } .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; } }
 .cs-sizes .btn { min-width: 40px; }
+.cs-sizes .btn.active { border-color: $accent; background: rgba(58, 123, 213, .32); font-weight: 600; }  // the theme's active shade is too faint
 
 @media (max-width: 767px) {
   .cs-bar { height: 44px; }
@@ -108,7 +109,8 @@ $accent: #3a7bd5;
     mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
     &::-webkit-scrollbar { display: none; } }
   .cs-pop {
-    position: fixed; left: 0; right: 0; top: auto; bottom: 0; max-width: none; max-height: 75vh; overflow-y: auto;
+    position: fixed; left: 0 !important; right: 0; top: auto; bottom: var(--cs-lift, 0px); max-width: none;
+    max-height: calc(75vh - var(--cs-lift, 0px)); overflow-y: auto;
     border-radius: 16px 16px 0 0; padding: 14px 16px 20px; margin: 0;
     box-shadow: 0 -12px 30px rgba(0, 0, 0, .45);
   }

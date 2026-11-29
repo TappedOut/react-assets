@@ -7,7 +7,7 @@ import Select from 'react-select';
 
 // Screen-reader names for the icon-only colour toggles: which colour, and what the toggle is set to.
 const COLOR_NAMES = {w: 'White', u: 'Blue', b: 'Black', r: 'Red', g: 'Green', c: 'Colorless', m: 'Multicolor'}
-const STATE_NAMES = {'1': 'must include', '-1': 'excluded', '0': 'any'}
+const STATE_NAMES = {'1': 'included', '-1': 'excluded', '0': 'any'}
 
 export default class Filters extends React.Component {
   constructor(props) {

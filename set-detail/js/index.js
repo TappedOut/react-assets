@@ -355,9 +355,18 @@ class SetDetailApp extends React.Component {
         <div className="col-lg-2 col-md-2 col-xs-8">
           {this.state.display === 'images' &&
             <span className="slider-container" ref={(el) => {
-              // react-rangeslider puts its aria-value* on a div without a role; name it as the slider it is.
-              const s = el && el.querySelector('.rangeslider')
-              if (s) { s.setAttribute('role', 'slider'); s.setAttribute('aria-label', 'Card image size') }
+              // react-rangeslider puts aria-value* on the outer div (no role) but keyboard focus on the handle.
+              // Move the slider semantics to the handle. This ref runs on every render, so it re-syncs the value.
+              const outer = el && el.querySelector('.rangeslider')
+              const handle = el && el.querySelector('.rangeslider__handle')
+              if (outer && handle) {
+                ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-orientation'].forEach(a => {
+                  const v = outer.getAttribute(a)
+                  if (v !== null) { handle.setAttribute(a, v); outer.removeAttribute(a) }
+                })
+                handle.setAttribute('role', 'slider')
+                handle.setAttribute('aria-label', 'Card image size')
+              }
             }}>
               <Slider
                 min={100}

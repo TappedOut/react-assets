@@ -4,6 +4,11 @@ import _ from "lodash";
 import Select from 'react-select';
 
 
+
+// Screen-reader names for the icon-only colour toggles: which colour, and what the toggle is set to.
+const COLOR_NAMES = {w: 'White', u: 'Blue', b: 'Black', r: 'Red', g: 'Green', c: 'Colorless', m: 'Multicolor'}
+const STATE_NAMES = {'1': 'must include', '-1': 'excluded', '0': 'any'}
+
 export default class Filters extends React.Component {
   constructor(props) {
     super(props);
@@ -64,8 +69,9 @@ export default class Filters extends React.Component {
       return (
         <div className="col-lg-4 col-xs-4">
           <div className="form-group">
-            <button onClick={() => this.handleColorToggle(color)} className="btn btn-sm btn-default btn-block" disabled={this.props.disableInputs}>
-              <i className={`ms ms-${color} ms-cost ms-shadow ms-1point2x`}></i>&nbsp;&nbsp;
+            <button onClick={() => this.handleColorToggle(color)} className="btn btn-sm btn-default btn-block" disabled={this.props.disableInputs}
+                    aria-label={`${COLOR_NAMES[color] || color}: ${STATE_NAMES[this.props.filters.colors[color]] || 'any'}`}>
+              <i className={`ms ms-${color} ms-cost ms-shadow ms-1point2x`} aria-hidden="true"></i>&nbsp;&nbsp;
               <span style={{'color': icon_color}} className={`glyphicon glyphicon-${icon}`} aria-hidden="true"></span>
             </button>
           </div>
@@ -83,8 +89,8 @@ export default class Filters extends React.Component {
               <InputGroup>
                 <FormControl placeholder="Search" name="name" type="text" className="form-control" onChange={this.handleInputChange} value={this.props.filters.name} disabled={this.props.disableInputs}/>
                 <InputGroup.Button>
-                  <Button bsStyle="info" onClick={this.handleModalShow}><span className="glyphicon glyphicon-filter" aria-hidden="true"></span></Button>
-                  <Button bsStyle="danger" onClick={this.props.resetFilters}><span className="glyphicon glyphicon-remove" aria-hidden="true"></span></Button>
+                  <Button bsStyle="info" onClick={this.handleModalShow} aria-label="More filters"><span className="glyphicon glyphicon-filter" aria-hidden="true"></span></Button>
+                  <Button bsStyle="danger" onClick={this.props.resetFilters} aria-label="Reset filters"><span className="glyphicon glyphicon-remove" aria-hidden="true"></span></Button>
                 </InputGroup.Button>
               </InputGroup>
             </FormGroup>

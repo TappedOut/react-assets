@@ -348,13 +348,17 @@ class SetDetailApp extends React.Component {
           </div>
         </div>
         <div className="col-lg-2 col-md-2 col-xs-5">
-          <select onChange={this.handleOrderChange} className="form-control input-sm">
+          <select onChange={this.handleOrderChange} className="form-control input-sm" aria-label="Sort cards">
             {order_opts}
           </select>
         </div>
         <div className="col-lg-2 col-md-2 col-xs-8">
           {this.state.display === 'images' &&
-            <span className="slider-container">
+            <span className="slider-container" ref={(el) => {
+              // react-rangeslider puts its aria-value* on a div without a role; name it as the slider it is.
+              const s = el && el.querySelector('.rangeslider')
+              if (s) { s.setAttribute('role', 'slider'); s.setAttribute('aria-label', 'Card image size') }
+            }}>
               <Slider
                 min={100}
                 tooltip={false}

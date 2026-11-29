@@ -140,7 +140,7 @@ export default class CardImage extends React.Component {
     const printingList = spec.printings.map((p) => <MenuItem onClick={() => this.changePrinting(p.tla)} active={p.tla === this.state.tla}><i className={`fa ss ss-${this.getIconClass(p.tla)} ss-fw`} /> {p.name}</MenuItem>)
     return (
       <div style={{'width': this.props.width, 'max-width': this.props.width, 'display': 'inline-block', 'margin-right': '15px', 'margin-bottom': '20px'}}>
-        <a href={spec.url}>
+        <a href={spec.url} aria-label={spec.name}>
           {/* Until the lazy image arrives, reserve a card's shape (63:88), so the bar and the rows below don't jump
               when it loads (card search CLS 0.245). Dropped once it has loaded, so a landscape card (a plane) keeps
               its own shape and the loaded layout is exactly as before. */}

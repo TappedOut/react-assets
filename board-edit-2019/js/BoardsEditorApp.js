@@ -613,8 +613,9 @@ export default class BoardsEditorApp extends React.Component {
                   }]);
                 } else {
                   this.appendWarnings([{
-                    msg: "There was a problem while attempting to save: " +
-                    error.message,
+                    // a plain-text reason from the server (e.g. the board-size limit) is shown as is
+                    msg: typeof error.response.data === "string" ? error.response.data :
+                      "There was a problem while attempting to save: " + error.message,
                     type: "danger"
                   }]);
                 }

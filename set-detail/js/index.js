@@ -10,9 +10,15 @@ import CardTable from './components/cardTable.js';
 import CardList from './components/cardList.js';
 import Filter from "./components/filters";
 import 'react-select/dist/react-select.css';
-const _ = require('lodash');
-
-
+// lodash per method: only what this file uses, not the whole library (card search main-thread time).
+import each from 'lodash/each'
+import forEach from 'lodash/forEach'
+import includes from 'lodash/includes'
+import kebabCase from 'lodash/kebabCase'
+import keys from 'lodash/keys'
+import sortBy from 'lodash/sortBy'
+import startCase from 'lodash/startCase'
+const _ = {each, forEach, includes, kebabCase, keys, sortBy, startCase}
 const SET_DETAIL_API = window.django.set_specs_api
 const SET_TLA = window.django.tla
 

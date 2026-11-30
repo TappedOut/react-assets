@@ -11,9 +11,14 @@ import LLMResults from "./components/llmResults.js"
 import 'react-select/dist/react-select.css';
 import '../../set-detail/css/set-detail.scss';
 import '../css/card-search.scss';
-const _ = require('lodash');
-
-
+// lodash per method: only what this file uses, not the whole library (card search main-thread time).
+import debounce from 'lodash/debounce'
+import forEach from 'lodash/forEach'
+import forOwn from 'lodash/forOwn'
+import includes from 'lodash/includes'
+import keys from 'lodash/keys'
+import startCase from 'lodash/startCase'
+const _ = {debounce, forEach, forOwn, includes, keys, startCase}
 const CARD_SEARCH_API = window.django.card_filter_api
 const LLM_CARD_SEARCH_API = window.django.llm_browser_api
 const ALLOWED_PARAMS = [

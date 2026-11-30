@@ -54,6 +54,7 @@ export const FILTER_PARAMS = ['name', 'formats', 'color', 'color_exclude', 'type
 export const filtersToQuery = (f, current) => {
   const p = new URLSearchParams(current || '')
   FILTER_PARAMS.forEach(k => p.delete(k))
+  p.delete('q')  // the ?q= alias becomes name= in the shared address
   if (f.name) p.append('name', f.name)
   ;(f.formats || []).forEach(v => v && p.append('formats', v))
   _.forOwn(f.colors || {}, (v, c) => {
@@ -187,6 +188,9 @@ export default class CardSearchApp extends React.Component {
           break
         case 'sets':
           if (value) filters.sets.push(value)
+          break
+        case 'q':  // an alias of name, for anyone guessing the address (/mtg-cards/search/?q=bolt); name wins
+          if (value && !queryParameters.get('name')) filters.name = value
           break
         default:
           if (value && _.includes(ALLOWED_PARAMS, key)) filters[key] = value

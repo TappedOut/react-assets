@@ -3,6 +3,15 @@ import { LazyLoadImage } from 'react-lazy-load-image-component';
 import { Dropdown, MenuItem, Button } from 'react-bootstrap';
 import MatchFeedback from './matchFeedback.js';
 
+// Card images on static.tappedout.net/mtg-cards-2/ can be fetched resized (nginx on the static host: ?w=244|366|488;
+// tapped-ansible card-image-resize). The grid shows them 100-500 px wide, so the browser picks the smallest size
+// that covers the shown width x screen density; wider than that, the original (listed as 1000w). Other URLs: unchanged.
+const RESIZABLE = /^(https?:)?\/\/static\.tappedout\.net\/mtg-cards-2\/[^?#]+$/;
+export function cardSrcSet(url) {
+  if (!url || !RESIZABLE.test(url)) return undefined;
+  return `${url}?w=244 244w, ${url}?w=366 366w, ${url}?w=488 488w, ${url} 1000w`;
+}
+
 
 const possible_alterations = ['f-&', 'f-etch', 'f-list', 'f-oversized', 'f-pp', 'f-pre', 'list', 'oversized', 'pp', 'ser', 'thick']
 
@@ -139,7 +148,8 @@ export default class CardImage extends React.Component {
     }
     const printingList = spec.printings.map((p) => <MenuItem onClick={() => this.changePrinting(p.tla)} active={p.tla === this.state.tla}><i className={`fa ss ss-${this.getIconClass(p.tla)} ss-fw`} /> {p.name}</MenuItem>)
     return (
-      <div style={{'width': this.props.width, 'max-width': this.props.width, 'display': 'inline-block', 'margin-right': '15px', 'margin-bottom': '20px'}}>
+      <div style={this.props.fluid ? {'width': '100%', 'min-width': 0} :
+                  {'width': this.props.width, 'max-width': this.props.width, 'display': 'inline-block', 'margin-right': '15px', 'margin-bottom': '20px'}}>
         <a href={spec.url} aria-label={spec.name}>
           {/* Until the lazy image arrives, reserve a card's shape (63:88), so the bar and the rows below don't jump
               when it loads (card search CLS 0.245). Dropped once it has loaded, so a landscape card (a plane) keeps
@@ -149,6 +159,8 @@ export default class CardImage extends React.Component {
                 onLoad={this.handleImageLoaded}
                 alt={spec.name}
                 src={image}
+                srcSet={cardSrcSet(image)}
+                sizes={cardSrcSet(image) ? `${this.props.width}px` : undefined}
                 width={this.props.width}
                 style={img_style}
                 className="img-responsive"

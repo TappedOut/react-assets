@@ -95,6 +95,17 @@ export default class SearchChips extends React.Component {
     document.addEventListener('keydown', this.onKey)
   }
 
+  // Keyboard users: the menu is drawn after every chip, so without this Tab would walk the other chips first.
+  // Opening a menu moves focus to its first control (Escape, Done or a pick returns it to the chip).
+  componentDidUpdate(prevProps, prevState) {
+    if (this.state.open && this.state.open !== prevState.open && this.node) {
+      const menu = this.node.querySelector('.cs-pop')
+      const first = menu && menu.querySelector('input, select, .cs-opt, .cs-opt-inline, .cs-pip, button:not(.cs-done)')
+      const target = first || (menu && menu.querySelector('.cs-done'))
+      if (target && !menu.contains(document.activeElement)) target.focus()
+    }
+  }
+
   componentWillUnmount() {
     document.removeEventListener('mousedown', this.onOutside)
     document.removeEventListener('keydown', this.onKey)

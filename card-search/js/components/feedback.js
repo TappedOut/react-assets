@@ -1,7 +1,9 @@
 import React from 'react';
 import axios from 'axios';
 import {HelpBlock, Modal, Button} from 'react-bootstrap';
-import _ from "lodash";
+// lodash per method: only what this file uses, not the whole library (card search main-thread time).
+import forOwn from 'lodash/forOwn'
+const _ = {forOwn}
 import Select from 'react-select';
 import Cookies from "js-cookie";
 import FeedbackMessage from './feedbackMessage';

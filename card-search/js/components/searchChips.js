@@ -1,6 +1,8 @@
 import React from 'react';
-const _ = require('lodash');
-
+// lodash per method: only what this file uses, not the whole library (card search main-thread time).
+import find from 'lodash/find'
+import values from 'lodash/values'
+const _ = {find, values}
 // Card search's filters as a search bar plus a row of chips (the user's pick, 2026-11-29: "Variant A"). One chip per
 // filter; a chip opens a small menu (a bottom sheet on phones), an active chip shows its value and an x. Colours are
 // one chip with the six mana symbols: tap once to include, again to exclude, again to clear (the old include/exclude

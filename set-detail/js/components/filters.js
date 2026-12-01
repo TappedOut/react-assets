@@ -1,6 +1,8 @@
 import React from 'react';
 import {Modal, Button, FormGroup, InputGroup, FormControl} from 'react-bootstrap';
-import _ from "lodash";
+// lodash per method: only what this file uses, not the whole library (card search main-thread time).
+import keys from 'lodash/keys'
+const _ = {keys}
 import Select from 'react-select';
 
 

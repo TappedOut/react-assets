@@ -155,7 +155,7 @@ export default class SearchChips extends React.Component {
     return (
       <span className="cs-chip-wrap" key={name}>
         <button type="button" ref={n => { this.chips[name] = n }} className={`cs-chip${value ? ' on' : ''}${open ? ' open' : ''}`} aria-expanded={open}
-                aria-haspopup="true" onClick={() => this.toggle(name)} disabled={this.props.disabled}>
+                aria-haspopup="dialog" onClick={() => this.toggle(name)} disabled={this.props.disabled}>
           {value || label}{!value && <span className="cs-caret" aria-hidden="true">▾</span>}
         </button>
         {value && <button type="button" className="cs-chip-x" aria-label={`Clear ${label}`} onClick={() => this.clear(clearKeys)}>×</button>}

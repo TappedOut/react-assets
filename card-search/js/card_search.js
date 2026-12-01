@@ -561,7 +561,7 @@ export default class CardSearchApp extends React.Component {
       main_content = (
         <InfiniteScroll
           dataLength={this.state.specs.length}
-          next={() => this.get_cards(this.state.filters, this.state.order_by, this.state.page, false)}
+          next={() => this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, this.state.page, false)}
           hasMore={this.state.specs.length < this.state.total_specs && !this.state.loading}
           loader={<Progress />}
         >

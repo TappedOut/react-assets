@@ -118,3 +118,6 @@ $accent: #3a7bd5;
   .cs-opt { padding: 10px 6px; font-size: 15px; }
   .cs-results-bar { margin-top: 10px; }
 }
+
+// A sort select without a direction button (set pages)
+.cs-sort-single select { border-radius: 4px; }

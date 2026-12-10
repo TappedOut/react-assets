@@ -38,7 +38,13 @@ export default class DeckListApp extends React.Component {
       owner: '',
       is_mobile: window.django.is_mobile
     }
-    this.get_decks(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1)
+    // page 1 inlined by the server (default filters and order): show it at once instead of after the first API call
+    const first = this.inlinedFirstPage()
+    if (first) {
+      Object.assign(this.state, this.decksState(first, 1))
+    } else {
+      this.get_decks(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1)
+    }
     this.debounced_get_decks = _.debounce(
       (filters, order, page) => this.get_decks(filters, order, page),
       1500
@@ -59,6 +65,38 @@ export default class DeckListApp extends React.Component {
     }
   }
 
+  inlinedFirstPage = () => {
+    const el = document.getElementById('deck-list-first-page')
+    if (!el) return null
+    try {
+      const data = JSON.parse(el.textContent)
+      return data && Array.isArray(data.results) ? data : null
+    } catch (e) {
+      return null
+    }
+  }
+
+  decksState = (data, page) => {
+    let card_display = data.reduce_images ? 'table' : 'cards'
+    if (localStorage) {
+      const saved_display = localStorage.getItem('toDeckDisplay')
+      if (_.includes(['cards', 'table'], saved_display)) {
+        card_display = saved_display;
+      }
+    }
+    const decks = page === 1 ? data.results : this.state.decks.concat(data.results)
+    return {
+      display: card_display,
+      decks: decks,
+      total_decks: data.total_decks,
+      can_edit: data.can_edit,
+      owner: data.owner,
+      loading: false,
+      disable_main_inputs: false,
+      page: page + 1
+    }
+  }
+
   get_decks = (filters, order, page) => {
     let initial = {disable_main_inputs: true}
     if (page === 1) initial.loading = true
@@ -70,24 +108,7 @@ export default class DeckListApp extends React.Component {
       `${DECK_LIST_API}${get_params}`,
     ).then(
       response => {
-        let card_display = response.data.reduce_images ? 'table' : 'cards'
-        if (localStorage) {
-          const saved_display = localStorage.getItem('toDeckDisplay')
-          if (_.includes(['cards', 'table'], saved_display)) {
-            card_display = saved_display;
-          }
-        }
-        const decks = page === 1 ? response.data.results : this.state.decks.concat(response.data.results)
-        this.setState({
-          display: card_display,
-          decks: decks,
-          total_decks: response.data.total_decks,
-          can_edit: response.data.can_edit,
-          owner: response.data.owner,
-          loading: false,
-          disable_main_inputs: false,
-          page: page + 1
-        })
+        this.setState(this.decksState(response.data, page))
       },
       error => {
         this.setState({

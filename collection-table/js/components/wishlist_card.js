@@ -39,7 +39,15 @@ class WishlistCard extends Component {
           </div>
         </td>
         <td style={{'text-align': 'center'}}>{this.props.data.set}</td>
-        <td style={{'text-align': 'center'}} dangerouslySetInnerHTML={{__html: this.props.data.price}} />
+        <td style={{'text-align': 'center', 'white-space': 'nowrap'}}>
+          <span dangerouslySetInnerHTML={{__html: this.props.data.price}} />
+          {/* the owner's rows only (the rows API sets alert_url): the alert form, prefilled */}
+          {this.props.data.alert_url &&
+            <a href={this.props.data.alert_url} className="price-alert-bell" title="Set a price alert"
+               aria-label="Set a price alert" style={{'margin-left': '6px'}}>
+              <span className="glyphicon glyphicon-bell" aria-hidden="true"/>
+            </a>}
+        </td>
         <td style={{'text-align': 'center'}}>{this.props.data.rarity}</td>
       </tr>
     );

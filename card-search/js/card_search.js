@@ -369,6 +369,7 @@ export default class CardSearchApp extends React.Component {
           this.setState({loading: false, disable_main_inputs: false, llm_api_error: '', llm_specs: [], llm_seached: false, ai_week: {week, asked}})
           return
         }
+        if (week) this.setState({ai_week: {week, asked}})
         let error_msg = 'Error getting card info. Please refresh the page.'
         if (response && (response.status === 401 || response.status === 403)) {
           const back = window.location.pathname + window.location.search + window.location.hash

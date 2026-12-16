@@ -7,6 +7,7 @@ import CardList from '../../set-detail/js/components/cardList.js';
 import SearchChips, {NextSearches, ReadAs, activeCount} from "./components/searchChips.js";
 import FiltersLLM from "./components/filtersLLM.js"
 import LLMResults from "./components/llmResults.js"
+import {AI_VIEW, AiTools, aiCards, questionFor} from "./components/aiCards.js"
 import 'react-select/dist/react-select.css';
 import '../../set-detail/css/set-detail.scss';
 import '../css/card-search.scss';
@@ -43,8 +44,25 @@ export const readLLMLink = (hash) => {
   return {
     semantic_query: (params.get('q') || '').slice(0, 300),
     hard_query: (params.get('details') || '').slice(0, 300),
+    mtg_format: (params.get('format') || '').slice(0, 50),
   }
 }
+
+// The same link for a question asked here. `shown` marks it as ours: somebody else who opens it sees the question filled in,
+// and it only runs when they tap (it would cost them one of their searches). A link without it runs, as before.
+export const llmLink = (f) => {
+  const p = new URLSearchParams()
+  if (f.semantic_query) p.append('q', f.semantic_query)
+  if (f.hard_query) p.append('details', f.hard_query)
+  if (f.mtg_format) p.append('format', f.mtg_format)
+  if (!p.toString()) return '#llm'
+  p.append('shown', '1')
+  return `#llm?${p.toString()}`
+}
+// Asked in this tab before (reload, Back, after logging in): run it again, the server remembers the answer for a day.
+const ASKED = 'toAskedAI'
+const rememberAsked = (link) => { try { sessionStorage.setItem(ASKED, link) } catch (e) {} }
+const wasAsked = (link) => { try { return sessionStorage.getItem(ASKED) === link } catch (e) { return false } }
 
 // Card size (S/M/L) replaces the old 100-500 px slider (the user, 2026-11-29). A card is at least this wide and the
 // grid fills the row; on phones S is two per row, M one, L the full width.
@@ -78,9 +96,27 @@ export const filtersToQuery = (f, current) => {
   return p.toString()
 }
 
+// Under the AI search: how many are left this week and, at the limit, what the next level gives. The page draws it
+// (tappedout templates/mtg/_ai_week.html: window.tpAiWeek) into an element React leaves alone.
+class AiWeek extends React.Component {
+  componentDidMount() { this.draw() }
+
+  componentDidUpdate(prev) { if (prev.answer !== this.props.answer) this.draw() }
+
+  draw = () => {
+    const {answer} = this.props
+    if (window.tpAiWeek && answer) window.tpAiWeek(this.box, answer.week, answer.asked)
+  }
+
+  render() { return <div ref={el => { this.box = el }} /> }
+}
+
 export default class CardSearchApp extends React.Component {
   asked_nr = 0  // an answer that comes back after a newer question is not shown
+  ai_nr = 0  // the same for the AI, which has its own "still thinking" too: Back leaves it running
+  ai_week_nr = 0
   typed_for_ai = ''
+  words_for = null  // the typed text state.words belongs to
 
   constructor(props) {
     super(props);
@@ -91,7 +127,8 @@ export default class CardSearchApp extends React.Component {
     const llm_link = readLLMLink(window.location.hash)
     const llm_filters = {...this.buildLLMFilterDefaults(), ...(llm_link || {})}
     let llm_default = llm_link !== null
-    this.llm_link_asks = !!(llm_link && (llm_link.semantic_query || llm_link.hard_query))
+    this.llm_link_asks = !!(llm_link && (llm_link.semantic_query || llm_link.hard_query)) &&
+      (!/[?&]shown=1/.test(window.location.hash) || wasAsked(llmLink(llm_link)))
     this.state = {
       specs: [],
       llm_specs: [],
@@ -99,7 +136,7 @@ export default class CardSearchApp extends React.Component {
       tab_type: llm_default ? 2 : 1,
       page: 1,
       loading: llm_default ? false : true,
-      disable_main_inputs: !llm_default,
+      ai_loading: false,
       display: 'images',
       vendors: ['tcg'],
       api_error: '',
@@ -116,7 +153,9 @@ export default class CardSearchApp extends React.Component {
       filters: filters,
       llm_filters : llm_filters,
       llm_seached: false,
+      ai_view: AI_VIEW,  // how the AI's cards are sorted and narrowed, in the page
       feedback_enabled: true,
+      ai_week: {week: window.django.ai_week, asked: {}},  // the server's count, then that of the last AI search with its {q, details}
       llm_votes: {},  // card pk -> 'correct' | 'incorrect': the user's "matches your search?" answers
     }
 
@@ -132,6 +171,15 @@ export default class CardSearchApp extends React.Component {
     // formats) never arrived, and the result cards need them. Load them on their own.
     if (this.state.tab_type === 2) this.getChoices()
     if (this.llm_link_asks) this.getLLMCards()  // the link carried a question: run it
+    window.addEventListener('popstate', this.onBack)
+  }
+
+  componentWillUnmount() { window.removeEventListener('popstate', this.onBack) }
+
+  // The browser's Back and Forward move between the search and the AI's view; both keep what they showed.
+  onBack = () => {
+    const tab = readLLMLink(window.location.hash) ? 2 : 1
+    if (tab !== this.state.tab_type) this.showTab(tab)
   }
 
   getChoices = () => {
@@ -144,20 +192,34 @@ export default class CardSearchApp extends React.Component {
     )
   }
 
-  handleTabTypeChange = (key) => {
+  // "Back to card search": the same as the browser's Back when the AI's view was opened from here.
+  backToSearch = () => {
+    if (this.opened_ai) { this.opened_ai = false; window.history.back(); return }
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    this.showTab(1)
+  }
+
+  showTab = (key) => {
     if (key === 1 && !this.state.specs.length) {
       this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
     }
     this.setState({ tab_type: key });
   }
 
-  // "Ask the AI" is only ever a click: it opens with what was typed, and nothing is asked until the visitor sends it.
+  // "Ask the AI" is only ever a click: it opens with what was searched for (the words, the chips still there, the filters),
+  // and nothing is asked until the visitor sends it.
   openAI = () => {
-    const typed = (this.state.filters.name || '').slice(0, 300)
-    // the same words as last time keep the question as the visitor may have changed it there
-    if (typed && typed !== this.typed_for_ai) this.setState(s => ({llm_filters: {...s.llm_filters, semantic_query: typed}}))
-    this.typed_for_ai = typed
-    this.handleTabTypeChange(2)
+    const question = questionFor(this.state.filters, this.words_for === this.state.filters.name && this.state.words && this.state.words.ask)
+    const key = JSON.stringify(question)
+    // the same search as last time keeps the question as the visitor may have changed it there
+    if ((question.semantic_query || question.hard_query) && key !== this.typed_for_ai) {
+      this.ai_nr++  // an answer still on its way is for the old question
+      this.setState(s => ({llm_filters: {...s.llm_filters, ...question}, llm_seached: false, llm_specs: [], llm_api_error: '', ai_loading: false}))
+    }
+    this.typed_for_ai = key
+    this.opened_ai = true
+    window.history.pushState(null, '', window.location.pathname + window.location.search + '#llm')
+    this.showTab(2)
   }
 
   // The answer depends on state that setState has just changed: search once it's there.
@@ -262,12 +324,10 @@ export default class CardSearchApp extends React.Component {
       const q = filtersToQuery(filters, window.location.search)
       window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
     }
-    let initial = {disable_main_inputs: true}
     if (page === 1) {
-      initial.loading = true
+      this.setState({loading: true})
       this.debounced_get_cards.cancel()  // one still waiting for the typing to stop would replace this one
     }
-    this.setState(initial)
     const asked = ++this.asked_nr
     let get_params = `?p=${page}&words=1`
     if (filters && filters.name) this.state.dropped.forEach(label => { get_params += `&drop=${encodeURIComponent(label)}` })
@@ -286,6 +346,7 @@ export default class CardSearchApp extends React.Component {
             card_display = saved_display;
           }
         }
+        this.words_for = filters && filters.name
         const specs = page === 1 ? response.data.results : this.state.specs.concat(response.data.results)
         const choices = get_choices ? response.data.choices : this.state.choices
         const total = get_choices ? response.data.total_objects : this.state.total_specs
@@ -299,7 +360,6 @@ export default class CardSearchApp extends React.Component {
           words: response.data.words ? {...(get_choices ? {} : this.state.words), ...response.data.words} : null,
           other: get_choices ? response.data.other || '' : this.state.other,
           loading: false,
-          disable_main_inputs: false,
           page: page + 1,
           api_error: ''
         })
@@ -317,28 +377,38 @@ export default class CardSearchApp extends React.Component {
   getLLMCards = () => {
     if (!this.state.llm_filters.semantic_query && !this.state.llm_filters.hard_query) {
       this.setState({
-        loading: false,
-        disable_main_inputs: false,
+        ai_loading: false,
         llm_api_error: 'Describe what the card does, or its cost, colour or type.'
       })
       return
     }
     this.setState({
-      disable_main_inputs: true,
-      loading: true,
+      ai_loading: true,
       llm_seached: true,
-      llm_votes: {}  // answers belong to one search
+      llm_specs: [],  // if this one fails, the last question's cards don't stay under it
+      llm_votes: {},  // answers belong to one search
+      ai_view: AI_VIEW
     })
+    const link = llmLink(this.state.llm_filters)
+    rememberAsked(link)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + link)  // to share, and for reload
     const get_params = this.buildFilterGET(this.state.llm_filters)
+    const nr = ++this.ai_nr
+    const setWeek = week => {  // also from a late answer (that search was used), but never over a newer count
+      if (nr < this.ai_week_nr) return
+      this.ai_week_nr = nr
+      this.setState({ai_week: {week, asked}})
+    }
+    const asked = {q: this.state.llm_filters.semantic_query, details: this.state.llm_filters.hard_query}
     axios.get(
       `${LLM_CARD_SEARCH_API}?${get_params}`,
     ).then(
       response => {
-        const specs = response.data.results
+        setWeek(response.data.week)
+        if (nr !== this.ai_nr) return
         this.setState({
-          llm_specs: specs,
-          loading: false,
-          disable_main_inputs: false,
+          llm_specs: response.data.results,
+          ai_loading: false,
           llm_api_error: ''
         })
       },
@@ -346,6 +416,13 @@ export default class CardSearchApp extends React.Component {
         // No response (network error): the generic message. 401/403: not logged in, with a link that comes back
         // to this question. Otherwise the API's own message (weekly limit 400, 429, unavailable 503...).
         const response = error && error.response
+        const week = response && response.data && response.data.week
+        if (week) setWeek(week)
+        if (nr !== this.ai_nr) return
+        if (week && week.offer && window.tpAiWeek) {  // the week is used up: the offer says so, in place of an error
+          this.setState({ai_loading: false, llm_api_error: '', llm_specs: [], llm_seached: false})
+          return
+        }
         let error_msg = 'Error getting card info. Please refresh the page.'
         if (response && (response.status === 401 || response.status === 403)) {
           const back = window.location.pathname + window.location.search + window.location.hash
@@ -354,8 +431,7 @@ export default class CardSearchApp extends React.Component {
           error_msg = response.data.error
         }
         this.setState({
-          loading: false,
-          disable_main_inputs: false,
+          ai_loading: false,
           llm_api_error: error_msg
         })
       }
@@ -467,7 +543,7 @@ export default class CardSearchApp extends React.Component {
       keywords: [],
       sets: []
     }
-    this.setState({filters: empty, dropped: [], disable_main_inputs: true},
+    this.setState({filters: empty, dropped: []},
       () => this.get_cards(empty, `${this.state.order_dir}${this.state.order_by}`, 1, true))
   }
 
@@ -533,8 +609,14 @@ export default class CardSearchApp extends React.Component {
 
   renderResultsBar = (order_opts) => {
     if (this.state.tab_type === 2) {
-      return this.state.llm_seached && !this.state.loading ?
-        <div className="cs-results-bar"><div className="cs-count">{this.state.llm_specs.length} cards</div></div> : null
+      const all = this.state.llm_specs, nr = aiCards(all, this.state.ai_view).length
+      if (!this.state.llm_seached || this.state.ai_loading || !all.length) return null
+      return (
+        <div className="cs-results-bar">
+          <h2 className="cs-ai-head">The AI's picks <small>{nr === all.length ? nr : `${nr} of ${all.length}`} {all.length === 1 ? 'card' : 'cards'}</small></h2>
+          <AiTools specs={all} view={this.state.ai_view} onChange={change => this.setState(s => ({ai_view: {...s.ai_view, ...change}}))} />
+        </div>
+      )
     }
     const sizes = [['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']]
     const listView = window.django.is_mobile ? 'list' : 'table'
@@ -619,7 +701,7 @@ export default class CardSearchApp extends React.Component {
       feedbackCB = this.sendFeedback
     }
 
-    if (this.state.loading) {
+    if (this.state.tab_type === 2 ? this.state.ai_loading : this.state.loading) {
       // Hold a screen while results load, so the footer below doesn't show and then jump down when they arrive
       // (Lighthouse mobile CLS). The loaded page is unchanged.
       main_content = <div style={{minHeight: '100vh'}}><Progress /></div>
@@ -631,7 +713,11 @@ export default class CardSearchApp extends React.Component {
       main_content = this.renderNothing()
     } else if (this.state.tab_type === 2) {
       // The AI tab has one view, like the draft page's card grid (the user, 2026-11-27); no images/table toggle.
-      main_content = <LLMResults specs={specs} votes={this.state.llm_votes} onVote={this.sendFeedback} buy={this.buyLinks}
+      const picked = aiCards(specs, this.state.ai_view)
+      main_content = !picked.length ?
+        <div className="cs-nothing" style={{minHeight: '300px'}}><p><b>None of the AI's cards fit that.</b></p>
+          <button type="button" className="btn btn-default cs-next" onClick={() => this.setState({ai_view: AI_VIEW})}>Show all {specs.length}</button></div> :
+        <LLMResults specs={picked} votes={this.state.llm_votes} onVote={this.sendFeedback} buy={this.buyLinks}
                                  feedback_enabled={this.state.feedback_enabled} />
     } else {
       if (this.state.display === 'images') {
@@ -672,10 +758,11 @@ export default class CardSearchApp extends React.Component {
           </div>
           :
           <div className="row"><div className="col-xs-12">
-            <button type="button" className="btn btn-default btn-sm cs-back" onClick={() => this.handleTabTypeChange(1)}>‹ Back to card search</button>
+            <button type="button" className="btn btn-default btn-sm cs-back" onClick={this.backToSearch}>‹ Back to card search</button>
           </div><div className="col-lg-6 col-xs-12">
-            <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs}
+            <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.ai_loading}
                         filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
+            <AiWeek answer={this.state.ai_week} />
           </div></div>
         }
         {this.renderResultsBar(order_opts)}

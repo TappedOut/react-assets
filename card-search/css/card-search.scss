@@ -10,7 +10,7 @@ $accent: #3a7bd5;
 .cs-search { position: relative; z-index: 30; margin-bottom: 4px; }  // its menus above the results
 
 .cs-bar {
-  display: flex; align-items: center; gap: 10px;
+  position: relative; display: flex; align-items: center; gap: 10px;
   max-width: 760px; padding: 0 12px; height: 46px;
   border: 1px solid rgba(128, 128, 128, .45); border-radius: 10px;
   background: rgba(128, 128, 128, .10);
@@ -23,6 +23,20 @@ $accent: #3a7bd5;
   &::-webkit-search-cancel-button { display: none; }
 }
 .cs-bar-clear { border: 0; background: none; color: inherit; opacity: .6; font-size: 22px; line-height: 1; padding: 0 2px; }
+
+// Names under the box while typing
+.cs-names-at { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; }  // above the filter chips
+.cs-names { display: block; position: static; float: none; width: 100%; margin: 4px 0 0; padding: 4px; border-radius: 10px; }
+.cs-name {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 8px; border-radius: 6px; color: inherit; font-size: 15px;
+  img, i { flex: none; width: 30px; height: 42px; border-radius: 3px; object-fit: cover; background: rgba(128, 128, 128, .3); }
+  span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  small { opacity: .8; }
+  &:hover, &:focus { background: rgba(128, 128, 128, .2); color: inherit; text-decoration: none; }
+}
+
+.cs-ai-head { margin: 0; font-size: 17px; font-weight: 600; small { color: inherit; opacity: .8; margin-left: 6px; } }
+.cs-ai-tools { select { width: auto; } .cs-picked { border-color: $accent; } }
 
 .cs-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
 .cs-chip-wrap { position: relative; display: inline-flex; align-items: center; }
@@ -143,6 +157,8 @@ $accent: #3a7bd5;
   .cs-view { display: inline-block; }
   .cs-tools select.input-sm { padding: 5px 4px; max-width: 104px; }
   .cs-count { white-space: nowrap; }
+  .cs-results-bar:has(.cs-ai-tools) { flex-wrap: wrap; }
+  .cs-ai-tools { flex-wrap: wrap; select { min-height: 44px; } }
 }
 
 // A sort select without a direction button (set pages)

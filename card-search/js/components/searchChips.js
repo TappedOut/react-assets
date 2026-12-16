@@ -2,6 +2,7 @@ import React from 'react';
 // lodash per method: only what this file uses, not the whole library (card search main-thread time).
 import find from 'lodash/find'
 import values from 'lodash/values'
+import Names from './names.js'
 const _ = {find, values}
 // Card search's filters as a search bar plus a row of chips (the user's pick, 2026-11-29: "Variant A"). One chip per
 // filter; a chip opens a small menu (a bottom sheet on phones), an active chip shows its value and an x. Colours are
@@ -256,8 +257,9 @@ export default class SearchChips extends React.Component {
           <span className="glyphicon glyphicon-search cs-bar-icon" aria-hidden="true"></span>
           <input type="search" name="name" className="cs-bar-input" placeholder="Name, or what it does" aria-label="Search cards by name, or by what they do"
                  value={f.name} onChange={e => this.props.filterChange('name', e.target.value)} disabled={this.props.disabled}
-                 autoComplete="off" />
+                 autoComplete="off" onKeyDown={e => { if (e.key === 'Enter' && f.name && !e.nativeEvent.isComposing) this.props.onApply() }} />
           {f.name && <button type="button" className="cs-bar-clear" aria-label="Clear the search" onClick={() => this.clear(['name'])}>×</button>}
+          <Names text={f.name} />
         </div>
         <div className="cs-chips" role="group" aria-label="Filters">
           <span className={`cs-chip cs-colors${anyColor ? ' on' : ''}`} role="group" aria-label="Colours: tap to include, again to exclude">

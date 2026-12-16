@@ -409,8 +409,8 @@ export default class CardSearchApp extends React.Component {
     if (order === '-name') return '&o=-name_sort'
     if (order === 'mana_value') return '&o=mana_cost_converted'
     if (order === '-mana_value') return '&o=-mana_cost_converted'
-    if (order === 'price') return '&o=tcg_price'
-    if (order === '-price') return '&o=-tcg_price'
+    if (order === 'price') return '&o=price'
+    if (order === '-price') return '&o=-price'
     if (order === 'color') return '&o=cannonical_color'
     if (order === '-color') return '&o=-cannonical_color'
     const allowed = ['type', '-type']

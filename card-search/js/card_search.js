@@ -78,6 +78,21 @@ export const filtersToQuery = (f, current) => {
   return p.toString()
 }
 
+// Under the AI search: how many are left this week and, at the limit, what the next level gives. The page draws it
+// (tappedout templates/mtg/_ai_week.html: window.tpAiWeek) into an element React leaves alone.
+class AiWeek extends React.Component {
+  componentDidMount() { this.draw() }
+
+  componentDidUpdate(prev) { if (prev.answer !== this.props.answer) this.draw() }
+
+  draw = () => {
+    const {answer} = this.props
+    if (window.tpAiWeek && answer) window.tpAiWeek(this.box, answer.week, answer.asked)
+  }
+
+  render() { return <div ref={el => { this.box = el }} /> }
+}
+
 export default class CardSearchApp extends React.Component {
   asked_nr = 0  // an answer that comes back after a newer question is not shown
   typed_for_ai = ''
@@ -117,6 +132,7 @@ export default class CardSearchApp extends React.Component {
       llm_filters : llm_filters,
       llm_seached: false,
       feedback_enabled: true,
+      ai_week: null,  // {week: the server's, asked: {q, details}} of the last AI search
       llm_votes: {},  // card pk -> 'correct' | 'incorrect': the user's "matches your search?" answers
     }
 
@@ -330,6 +346,7 @@ export default class CardSearchApp extends React.Component {
       llm_votes: {}  // answers belong to one search
     })
     const get_params = this.buildFilterGET(this.state.llm_filters)
+    const asked = {q: this.state.llm_filters.semantic_query, details: this.state.llm_filters.hard_query}
     axios.get(
       `${LLM_CARD_SEARCH_API}?${get_params}`,
     ).then(
@@ -337,6 +354,7 @@ export default class CardSearchApp extends React.Component {
         const specs = response.data.results
         this.setState({
           llm_specs: specs,
+          ai_week: {week: response.data.week, asked},
           loading: false,
           disable_main_inputs: false,
           llm_api_error: ''
@@ -346,6 +364,11 @@ export default class CardSearchApp extends React.Component {
         // No response (network error): the generic message. 401/403: not logged in, with a link that comes back
         // to this question. Otherwise the API's own message (weekly limit 400, 429, unavailable 503...).
         const response = error && error.response
+        const week = response && response.data && response.data.week
+        if (week && week.offer && window.tpAiWeek) {  // the week is used up: the offer says so, in place of an error
+          this.setState({loading: false, disable_main_inputs: false, llm_api_error: '', llm_specs: [], llm_seached: false, ai_week: {week, asked}})
+          return
+        }
         let error_msg = 'Error getting card info. Please refresh the page.'
         if (response && (response.status === 401 || response.status === 403)) {
           const back = window.location.pathname + window.location.search + window.location.hash
@@ -676,6 +699,7 @@ export default class CardSearchApp extends React.Component {
           </div><div className="col-lg-6 col-xs-12">
             <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs}
                         filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
+            <AiWeek answer={this.state.ai_week} />
           </div></div>
         }
         {this.renderResultsBar(order_opts)}

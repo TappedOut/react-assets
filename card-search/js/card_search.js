@@ -132,7 +132,7 @@ export default class CardSearchApp extends React.Component {
       llm_filters : llm_filters,
       llm_seached: false,
       feedback_enabled: true,
-      ai_week: null,  // {week: the server's, asked: {q, details}} of the last AI search
+      ai_week: {week: window.django.ai_week, asked: {}},  // the server's count, then that of the last AI search with its {q, details}
       llm_votes: {},  // card pk -> 'correct' | 'incorrect': the user's "matches your search?" answers
     }
 

@@ -16,6 +16,7 @@ import { DEFAULT_SOURCE, initialSource, initValue, saveSource, sourceError, sour
 import ColorChartWrapper from './components/ColorChart';
 import TypeChartWrapper from './components/TypeChart';
 import { get_card_id, is_foil } from "./utils";
+import { changesOf, forget, keep, kept, savedQtys, withChanges } from './keepEdits';
 import { buildColorSeries, buildLandColorSeries,
   buildTypeSeries, buildCurveSeries } from './utils/charts';
 import deck_group from './utils/deck_grouping';
@@ -141,6 +142,7 @@ export default class BoardsEditorApp extends React.Component {
       selectedCategoryType: '',
       toggleImages: true,
       warnings: [],
+      keptEdits: null,  // {t, count, changes, over}: unsaved changes from an earlier visit (./keepEdits.js)
       mobileCardOnTop: null,
       initData: {},
       errorInitializing: false,
@@ -149,6 +151,10 @@ export default class BoardsEditorApp extends React.Component {
       showChartsModal: false
     };
     this.droppables = [];
+    this.saved = null;  // {cardId: copies} as the server has the deck; null until it's loaded
+    this.justSaved = false;
+    this.keepTimer = null;
+    this.setDeck = false;
   }
 
   componentDidMount() {
@@ -157,6 +163,7 @@ export default class BoardsEditorApp extends React.Component {
     TAPPED.observeBoardCards();
     window.addEventListener("load", this.normalizeBoardsHeight);
     window.addEventListener("beforeunload", this.handleUnload);
+    window.addEventListener("pagehide", this.keepEdits);  // phones often don't send beforeunload
 
     /* Check the last time this board was updated and reset it
        if it was more than `MAX_CONFIG_STORE_DAYS` */
@@ -190,13 +197,56 @@ export default class BoardsEditorApp extends React.Component {
 
   componentWillUnmount() {
     window.removeEventListener("beforeunload", this.handleUnload);
+    window.removeEventListener("pagehide", this.keepEdits);
+    clearTimeout(this.keepTimer);
   }
 
   componentDidUpdate(prevProps, prevState) {
     if (prevState.toggleImages !== this.state.toggleImages)
       this.setupDragula();
+    if (prevState.deck !== this.state.deck && this.saved) {
+      if (!this.setDeck) {  // an edit, not a deck we put there
+        this.justSaved = false;
+        // new edits on the saved deck: bringing the old ones back would lose these
+        if (this.state.keptEdits && this.state.keptEdits.over) this.setState({keptEdits: null});
+      }
+      this.setDeck = false;
+      clearTimeout(this.keepTimer);
+      this.keepTimer = setTimeout(this.keepEdits, 500);
+    }
     this.normalizeBoardsHeight();
   }
+
+  /* Store the unsaved changes; false when the browser can't. Nothing to do before the deck is there, or once it's saved. */
+  keepEdits = () => {
+    clearTimeout(this.keepTimer);
+    if (this.props.spoilerView || !this.saved || this.justSaved) return true;
+    const changes = changesOf(this.state.deck, this.saved);
+    return keep(DECK_SLUG, changes);
+  };
+
+  handleSaved = () => {
+    clearTimeout(this.keepTimer);
+    this.justSaved = true;
+    forget(DECK_SLUG);
+    this.setState({keptEdits: null});
+  };
+
+  /* Between the saved deck and the changes we kept */
+  handleKeptToggle = () => {
+    const {keptEdits} = this.state;
+    const changes = keptEdits.over ?
+      keptEdits.changes : changesOf(this.state.deck, this.saved);
+    const saved = _.mapValues(this.savedDeck, (card) => ({...card}));  // edits change the cards themselves
+    const deck = keptEdits.over ? withChanges(saved, changes)[0] : saved;
+    const count = Object.keys(changes).length;
+    this.setDeck = true;
+    const deckByPositions = _.uniq(this.state.deckByPositions.concat(Object.keys(deck)))
+      .filter((cardId) => deck.hasOwnProperty(cardId));
+    this.setState({deck, deckByPositions, deletedCards: [],
+                   deckByCategories: rehashDeckByCategories(deck, this.state.selectedCategoryType),
+                   keptEdits: {...keptEdits, changes, count, over: !keptEdits.over}});
+  };
 
   normalizeBoardsHeight = () => {
     // This function is called after every update to normalize the height of the boards
@@ -576,6 +626,7 @@ export default class BoardsEditorApp extends React.Component {
         () => {
           this.saveDeck().then(
             (response) => {
+              this.handleSaved();
               if (this.state.redirectAfterSave) {
                 let redir = this.state.initData.deck_url;
                 if (response.data && response.data.cb) {
@@ -656,7 +707,10 @@ export default class BoardsEditorApp extends React.Component {
               );
 
             this.saveDeck().then(
-              () => this.setState({savingInBackground: false}),
+              () => {
+                this.handleSaved();
+                this.setState({savingInBackground: false});
+              },
               error => {
                 if (error.response && error.response.status >= 500) {
                   this.appendWarnings([{
@@ -784,7 +838,8 @@ export default class BoardsEditorApp extends React.Component {
   handleUnload = (event) => {
     this.saveBoardConfig();
 
-    if(this.deckHasChanges() && !this.state.redirectAfterSave) {
+    // Only asks when the browser can't keep the changes
+    if(!this.keepEdits() && !this.state.redirectAfterSave) {
       let retValue = "You have unsaved changes on your deck. Are you sure you want to exit?";
       event.returnValue = retValue;
       return retValue;
@@ -807,6 +862,20 @@ export default class BoardsEditorApp extends React.Component {
           {}
         );
 
+        let deckHash = Rusha.createHash();
+        Object.keys(deck).sort().forEach((cardId) => {
+          deckHash.update(`${cardId}+${deck[cardId].qty}`);
+        });
+
+        // Unsaved changes from an earlier visit go back in
+        this.saved = savedQtys(deck);
+        this.savedDeck = _.mapValues(deck, (card) => ({...card}));  // edits change the cards themselves
+        this.setDeck = true;
+        const earlier = this.props.spoilerView ? null : kept(DECK_SLUG);
+        let count = 0, keptEdits = null;
+        if (earlier) [deck, count] = withChanges(deck, earlier.changes);
+        if (count) keptEdits = {t: earlier.t, count, changes: earlier.changes, over: false};
+
         // Check if it's the first time loading the deck
         let deckByPositions = [...this.state.deckByPositions];
         if (deckByPositions.length === 0) {
@@ -826,12 +895,7 @@ export default class BoardsEditorApp extends React.Component {
         deckByPositions = _.uniq(deckByPositions)
           .filter((cardId) => deck.hasOwnProperty(cardId));
 
-        let deckHash = Rusha.createHash();
-        Object.keys(deck).sort().forEach((cardId) => {
-          deckHash.update(`${cardId}+${deck[cardId].qty}`);
-        });
-
-        this.setState({deck, deckByPositions,
+        this.setState({deck, deckByPositions, keptEdits,
                        deckHash: deckHash.digest('hex'),
                        loading: false});
       },
@@ -863,10 +927,12 @@ export default class BoardsEditorApp extends React.Component {
 
     let now = new Date();
 
-    localStorage.setItem("boardConfig", JSON.stringify(boardConfig));
-    localStorage.setItem("deckByPositions",
-                         JSON.stringify(this.state.deckByPositions));
-    localStorage.setItem("lastBoardUpdate", now.toString());
+    try {
+      localStorage.setItem("boardConfig", JSON.stringify(boardConfig));
+      localStorage.setItem("deckByPositions",
+                           JSON.stringify(this.state.deckByPositions));
+      localStorage.setItem("lastBoardUpdate", now.toString());
+    } catch (e) { /* storage full or blocked: only the layout is lost */ }
   };
 
   saveDeck = () => {
@@ -1737,6 +1803,21 @@ export default class BoardsEditorApp extends React.Component {
     )
   };
 
+  renderKeptEdits = () => {
+    const {keptEdits} = this.state;
+    if (!keptEdits) return null;
+    const when = new Date(keptEdits.t).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+    return (
+      <div className="alert alert-info" role="status" id="kept-edits">
+        {keptEdits.over ? 'This is the deck as it was last saved. ' :
+          `We kept your unsaved changes from ${when} (${keptEdits.count} ${keptEdits.count === 1 ? 'change' : 'changes'}). `}
+        <button type="button" className="btn btn-default btn-sm" onClick={this.handleKeptToggle}>
+          {keptEdits.over ? 'Bring my changes back' : 'Start over'}
+        </button>
+      </div>
+    )
+  };
+
   renderWarning = () => {
     return (
       this.state.warnings
@@ -1808,6 +1889,7 @@ export default class BoardsEditorApp extends React.Component {
         <div>
           { this.renderMobileNavbar() }
           { <div style={{"margin-top": "60px"}} /> }
+          { this.renderKeptEdits() }
           { this.renderWarning() }
           { !this.props.spoilerView && this.renderNewCardsToggle() }
           { this.renderOptions() }
@@ -1832,6 +1914,7 @@ export default class BoardsEditorApp extends React.Component {
       if (this.state.loading) return <div style={{padding: "10px 23%"}}><ProgressBar active now={100}/></div>
       return (
         <div>
+          { this.renderKeptEdits() }
           { this.renderWarning() }
           { this.renderImgOptions() }
           { !this.props.spoilerView && this.renderNewCardsToggle() }

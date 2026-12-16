@@ -5,7 +5,7 @@ import { cardSrcSet } from '../../../set-detail/js/components/cardImage.js';
 
 // Card search's card grid, for its own results and the AI's (the user, 2026-12-16: "I also like the way the LLM search
 // works"). buy(spec) gives the shop links under each card; without onVote there are no votes. Modelled on the draft page's pack grid (campodraft public/css/app.css .cards/.card):
-// cards ~140 px and up, 16 px row / 14 px column gap; 2 columns on phones, 3 from 420 px. Hovering lifts and tilts
+// cards ~140 px and up, or the size asked for; as many columns as fit, 16 px row / 14 px column gap. Hovering lifts and tilts
 // a card under the pointer with a soft glare (not on touch, not with reduced motion); clicking a card opens a
 // large view, Escape or a click closes it. Under each card: its name (link to the card page) and the lowest price.
 // "Does it match your search?" (the user's pick, 2026-11-28: calmer than a vote under every card): one line above
@@ -40,8 +40,8 @@ const CSS = `
 .llm-meta a { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-weight: 600; }
 .llm-meta .llm-price { flex: none; }
 .llm-overlay { position: fixed; z-index: 1050; inset: 0; display: grid; place-content: center; justify-items: center;
-  gap: 14px; padding: 16px; background: rgba(8, 10, 13, .93); cursor: zoom-out; }
-.llm-overlay img { width: min(86vw, 400px); border-radius: 4.8% / 3.5%; box-shadow: 0 30px 80px #000; }
+  gap: 14px; padding: 16px; background: rgba(8, 10, 13, .93); cursor: zoom-out; overflow-y: auto; place-content: safe center; }
+.llm-overlay img { width: min(86vw, 400px, max(150px, calc((100vh - 310px) * .716))); width: min(86vw, 400px, max(150px, calc((100dvh - 310px) * .716))); border-radius: 4.8% / 3.5%; box-shadow: 0 30px 80px #000; }
 .llm-overlay a { color: #e3b85f; font-size: 15px; }
 .llm-overlay:focus { outline: none; }
 @media (max-width: 600px) { .llm-cards { gap: 12px 10px; } }

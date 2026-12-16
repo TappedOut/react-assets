@@ -80,6 +80,7 @@ export const filtersToQuery = (f, current) => {
 
 export default class CardSearchApp extends React.Component {
   asked_nr = 0  // an answer that comes back after a newer question is not shown
+  typed_for_ai = ''
 
   constructor(props) {
     super(props);
@@ -153,7 +154,9 @@ export default class CardSearchApp extends React.Component {
   // "Ask the AI" is only ever a click: it opens with what was typed, and nothing is asked until the visitor sends it.
   openAI = () => {
     const typed = (this.state.filters.name || '').slice(0, 300)
-    if (typed && !this.state.llm_seached) this.setState(s => ({llm_filters: {...s.llm_filters, semantic_query: typed}}))
+    // the same words as last time keep the question as the visitor may have changed it there
+    if (typed && typed !== this.typed_for_ai) this.setState(s => ({llm_filters: {...s.llm_filters, semantic_query: typed}}))
+    this.typed_for_ai = typed
     this.handleTabTypeChange(2)
   }
 
@@ -260,7 +263,10 @@ export default class CardSearchApp extends React.Component {
       window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
     }
     let initial = {disable_main_inputs: true}
-    if (page === 1) initial.loading = true
+    if (page === 1) {
+      initial.loading = true
+      this.debounced_get_cards.cancel()  // one still waiting for the typing to stop would replace this one
+    }
     this.setState(initial)
     const asked = ++this.asked_nr
     let get_params = `?p=${page}&words=1`
@@ -403,6 +409,8 @@ export default class CardSearchApp extends React.Component {
     if (order === '-name') return '&o=-name_sort'
     if (order === 'mana_value') return '&o=mana_cost_converted'
     if (order === '-mana_value') return '&o=-mana_cost_converted'
+    if (order === 'price') return '&o=tcg_price'
+    if (order === '-price') return '&o=-tcg_price'
     if (order === 'color') return '&o=cannonical_color'
     if (order === '-color') return '&o=-cannonical_color'
     const allowed = ['type', '-type']
@@ -478,16 +486,17 @@ export default class CardSearchApp extends React.Component {
   }
 
   handleOrderChange = (event) => {
-    this.setState({
-      order_by: event.target.value,
-    })
-    this.get_cards(this.state.filters, `${this.state.order_dir}${event.target.value}`, 1, false)
+    const order_by = event.target.value
+    // the most expensive first: the cheapest-first order opens with the cards that have no price
+    const order_dir = order_by === 'price' ? '-' : this.state.order_by === 'price' ? '' : this.state.order_dir
+    this.setState({order_by, order_dir})
+    this.get_cards(this.state.filters, `${order_dir}${order_by}`, 1, true)
   }
 
   handleAscDescChange = () => {
     const new_dir = this.state.order_dir === '' ? '-' : ''
     this.setState({order_dir: new_dir})
-    this.get_cards(this.state.filters, `${new_dir}${this.state.order_by}`, 1, false)
+    this.get_cards(this.state.filters, `${new_dir}${this.state.order_by}`, 1, true)
   }
 
   handleFilterModalClose = () => {

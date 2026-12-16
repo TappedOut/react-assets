@@ -220,7 +220,7 @@ export default class BoardsEditorApp extends React.Component {
   /* Store the unsaved changes; false when the browser can't. Nothing to do before the deck is there, or once it's saved. */
   keepEdits = () => {
     clearTimeout(this.keepTimer);
-    if (!this.saved || this.justSaved) return true;
+    if (this.props.spoilerView || !this.saved || this.justSaved) return true;
     const changes = changesOf(this.state.deck, this.saved);
     return keep(DECK_SLUG, changes);
   };
@@ -871,7 +871,7 @@ export default class BoardsEditorApp extends React.Component {
         this.saved = savedQtys(deck);
         this.savedDeck = _.mapValues(deck, (card) => ({...card}));  // edits change the cards themselves
         this.setDeck = true;
-        const earlier = kept(DECK_SLUG);
+        const earlier = this.props.spoilerView ? null : kept(DECK_SLUG);
         let count = 0, keptEdits = null;
         if (earlier) [deck, count] = withChanges(deck, earlier.changes);
         if (count) keptEdits = {t: earlier.t, count, changes: earlier.changes, over: false};
@@ -927,10 +927,12 @@ export default class BoardsEditorApp extends React.Component {
 
     let now = new Date();
 
-    localStorage.setItem("boardConfig", JSON.stringify(boardConfig));
-    localStorage.setItem("deckByPositions",
-                         JSON.stringify(this.state.deckByPositions));
-    localStorage.setItem("lastBoardUpdate", now.toString());
+    try {
+      localStorage.setItem("boardConfig", JSON.stringify(boardConfig));
+      localStorage.setItem("deckByPositions",
+                           JSON.stringify(this.state.deckByPositions));
+      localStorage.setItem("lastBoardUpdate", now.toString());
+    } catch (e) { /* storage full or blocked: only the layout is lost */ }
   };
 
   saveDeck = () => {
@@ -1808,7 +1810,7 @@ export default class BoardsEditorApp extends React.Component {
     return (
       <div className="alert alert-info" role="status" id="kept-edits">
         {keptEdits.over ? 'This is the deck as it was last saved. ' :
-          `We kept your unsaved changes from ${when} (${keptEdits.count} ${keptEdits.count === 1 ? 'card' : 'cards'}). `}
+          `We kept your unsaved changes from ${when} (${keptEdits.count} ${keptEdits.count === 1 ? 'change' : 'changes'}). `}
         <button type="button" className="btn btn-default btn-sm" onClick={this.handleKeptToggle}>
           {keptEdits.over ? 'Bring my changes back' : 'Start over'}
         </button>

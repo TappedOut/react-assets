@@ -2,10 +2,9 @@ import React from 'react';
 import axios from 'axios';
 import InfiniteScroll from 'react-infinite-scroll-component';
 import Cookies from "js-cookie";
-import CardImages from '../../set-detail/js/components/cardImages.js';
 import CardTable from '../../set-detail/js/components/cardTable.js';
 import CardList from '../../set-detail/js/components/cardList.js';
-import SearchChips from "./components/searchChips.js";
+import SearchChips, {NextSearches, ReadAs, activeCount} from "./components/searchChips.js";
 import FiltersLLM from "./components/filtersLLM.js"
 import LLMResults from "./components/llmResults.js"
 import 'react-select/dist/react-select.css';
@@ -21,6 +20,10 @@ import startCase from 'lodash/startCase'
 const _ = {debounce, forEach, forOwn, includes, keys, startCase}
 const CARD_SEARCH_API = window.django.card_filter_api
 const LLM_CARD_SEARCH_API = window.django.llm_browser_api
+// searches written and tested by us, shown one at a time next to the box
+const SUGGESTIONS = (() => {
+  try { return JSON.parse(document.getElementById('card-search-suggestions').textContent) || [] } catch (e) { return [] }
+})()
 const ALLOWED_PARAMS = [
   'name', 'formats', 'color', 'price_to', 'price_from', 'mana_value_min', 'mana_value_max', 'rarity', 'mana_cost',
   'type', 'subtype', 'rules', 'companion'
@@ -76,6 +79,8 @@ export const filtersToQuery = (f, current) => {
 }
 
 export default class CardSearchApp extends React.Component {
+  asked_nr = 0  // an answer that comes back after a newer question is not shown
+
   constructor(props) {
     super(props);
     let size = null
@@ -98,8 +103,12 @@ export default class CardSearchApp extends React.Component {
       vendors: ['tcg'],
       api_error: '',
       llm_api_error: '',
-      order_by: 'name',
+      order_by: 'best',
       order_dir: '',
+      words: null,  // what the server read the typed words as, when no card is called that
+      dropped: [],  // the ones taken away again; they belong to the typed text
+      other: '',  // for a name that is also an idea: the search for the idea
+      suggestion: Math.floor(Math.random() * (SUGGESTIONS.length || 1)),
       choices: {},
       size: size,
       backsides: {},
@@ -114,7 +123,7 @@ export default class CardSearchApp extends React.Component {
       (filters, order, page, get_choices) => this.get_cards(filters, order, page, get_choices),
       1000
     )
-    if (!llm_default) this.get_cards(this.state.filters, 'name', 1, true)
+    if (!llm_default) this.get_cards(this.state.filters, 'best', 1, true)
   }
 
   componentDidMount() {
@@ -136,10 +145,34 @@ export default class CardSearchApp extends React.Component {
 
   handleTabTypeChange = (key) => {
     if (key === 1 && !this.state.specs.length) {
-      this.get_cards(this.state.filters, 'name', 1, true)
+      this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
     }
     this.setState({ tab_type: key });
   }
+
+  // "Ask the AI" is only ever a click: it opens with what was typed, and nothing is asked until the visitor sends it.
+  openAI = () => {
+    const typed = (this.state.filters.name || '').slice(0, 300)
+    if (typed && !this.state.llm_seached) this.setState(s => ({llm_filters: {...s.llm_filters, semantic_query: typed}}))
+    this.handleTabTypeChange(2)
+  }
+
+  // The answer depends on state that setState has just changed: search once it's there.
+  searchAgain = () => this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
+
+  dropWord = (label) => this.setState(s => ({dropped: s.dropped.concat([label])}), this.searchAgain)
+
+  restoreWord = (label) => this.setState(s => ({dropped: s.dropped.filter(l => l !== label)}), this.searchAgain)
+
+  // A tapped suggestion goes into the box and runs, with the other filters off: it was tested without them.
+  runSearch = (text) => {
+    this.setState(s => ({suggestion: s.suggestion + 1}))
+    this.resetFilters(text)
+  }
+
+  trySearch = (nr) => SUGGESTIONS.length ? SUGGESTIONS[(this.state.suggestion + (nr || 0)) % SUGGESTIONS.length] : ''
+
+  clearOtherFilters = () => this.resetFilters(this.state.filters.name)
 
   buildFilterDefaults = () => {
     const filters = {
@@ -229,7 +262,9 @@ export default class CardSearchApp extends React.Component {
     let initial = {disable_main_inputs: true}
     if (page === 1) initial.loading = true
     this.setState(initial)
-    let get_params = `?p=${page}`
+    const asked = ++this.asked_nr
+    let get_params = `?p=${page}&words=1`
+    if (filters && filters.name) this.state.dropped.forEach(label => { get_params += `&drop=${encodeURIComponent(label)}` })
     if (get_choices) get_params += '&choices=True'
     if (filters) get_params += this.buildFilterGET(filters)
     if (order) get_params += this.buildOrderGET(order)
@@ -237,6 +272,7 @@ export default class CardSearchApp extends React.Component {
       `${CARD_SEARCH_API}${get_params}`,
     ).then(
       response => {
+        if (asked !== this.asked_nr) return
         let card_display = response.data.reduce_images ? 'table' : 'images'
         if (localStorage) {
           const saved_display = localStorage.getItem('toCardDisplay')
@@ -253,6 +289,9 @@ export default class CardSearchApp extends React.Component {
           total_specs: total,
           vendors: response.data.vendors,
           choices: choices,
+          // only the first page's answer has the sharper versions
+          words: response.data.words ? {...(get_choices ? {} : this.state.words), ...response.data.words} : null,
+          other: get_choices ? response.data.other || '' : this.state.other,
           loading: false,
           disable_main_inputs: false,
           page: page + 1,
@@ -260,6 +299,7 @@ export default class CardSearchApp extends React.Component {
         })
       },
       error => {
+        if (asked !== this.asked_nr) return
         this.setState({
           loading: false,
           api_error: 'Error getting card info. Please refresh the page.'
@@ -351,13 +391,14 @@ export default class CardSearchApp extends React.Component {
           })
           break
         default:
-          if (value) get_params += `&${key}=${value}`
+          if (value) get_params += `&${key}=${encodeURIComponent(value)}`
       }
     });
     return get_params
   }
 
   buildOrderGET = (order) => {
+    if (order === 'best' || order === '-best') return ''  // the server's own: best match for words, A-Z for names
     if (order === 'name') return '&o=name_sort'
     if (order === '-name') return '&o=-name_sort'
     if (order === 'mana_value') return '&o=mana_cost_converted'
@@ -393,9 +434,9 @@ export default class CardSearchApp extends React.Component {
     if (localStorage) localStorage.setItem('toCardDisplay', val)
   }
 
-  resetFilters = () => {
+  resetFilters = (name) => {
     const empty = {
-      name: '',
+      name: typeof name === 'string' ? name : '',
         formats: [],
       colors: {
         'u': 0,
@@ -418,13 +459,13 @@ export default class CardSearchApp extends React.Component {
       keywords: [],
       sets: []
     }
-    this.setState({filters: empty, disable_main_inputs: true})
-    this.get_cards({}, `${this.state.order_dir}${this.state.order_by}`, 1, true)
+    this.setState({filters: empty, dropped: [], disable_main_inputs: true},
+      () => this.get_cards(empty, `${this.state.order_dir}${this.state.order_by}`, 1, true))
   }
 
   handleFilterChange = (name, value, silent) => {
     const main_input = _.includes(['colors', 'name'], name)
-    this.setState(state => ({filters: {...state.filters, [name]: value}}), () => {
+    this.setState(state => ({filters: {...state.filters, [name]: value}, dropped: name === 'name' ? [] : state.dropped}), () => {
       if (main_input && !silent) this.debounced_get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
     })
   }
@@ -453,6 +494,34 @@ export default class CardSearchApp extends React.Component {
     this.get_cards(this.state.filters, `${this.state.order_dir}${this.state.order_by}`, 1, true)
   }
 
+  // The shops under each card, as today's grid had them: the same prices and the same partner links.
+  buyLinks = (spec) => {
+    const {vendor_url = {}, vendor_param = {}} = this.state.choices || {}
+    return [['TCGplayer', 'TCG', spec.tcg_market_price], ['Card Kingdom', 'CK', spec.ck_price]]
+      .filter(([shop, key, price]) => parseFloat(price) > 0 && spec[vendor_url[key]])
+      .map(([shop, key, price]) => ({shop, price: `$${parseFloat(price).toFixed(2)}`, url: `${spec[vendor_url[key]]}${vendor_param[key] || ''}`}))
+  }
+
+  // Never a dead end: say why, and what can be done next.
+  renderNothing = () => {
+    const f = this.state.filters
+    const ai = this.state.tab_type === 2
+    const filtered = !ai && activeCount(f, this.state.choices) > 0
+    return (
+      <div className="cs-nothing" style={{minHeight: '500px'}}>
+        <p><b>{ai ? 'The AI found no cards for that.' : (f.name ? `No cards for “${f.name}”${filtered ? ' with these filters' : ''}.` : 'No cards with these filters.')}</b></p>
+        {!ai && !filtered && f.name && <p>Try fewer words, or say what the card does. These find cards:</p>}
+        {!ai && !filtered && f.name && <p className="cs-hints">{[0, 1, 2].map(nr => this.trySearch(nr)).filter(Boolean).map(q => (
+          <button type="button" key={q} className="cs-hint" onClick={() => this.runSearch(q)}>{q}</button>))}</p>}
+        {ai && <p>Try describing it in other words.</p>}
+        <p>
+          {filtered && <button type="button" className="btn btn-primary cs-next" onClick={this.clearOtherFilters}>{f.name ? 'Search without the filters' : 'Clear the filters'}</button>}
+          {!ai && f.name && <button type="button" className="btn btn-default cs-next" onClick={this.openAI}>Ask the AI</button>}
+        </p>
+      </div>
+    )
+  }
+
   renderResultsBar = (order_opts) => {
     if (this.state.tab_type === 2) {
       return this.state.llm_seached && !this.state.loading ?
@@ -461,22 +530,28 @@ export default class CardSearchApp extends React.Component {
     const sizes = [['s', 'S', 'Small cards'], ['m', 'M', 'Medium cards'], ['l', 'L', 'Large cards']]
     const listView = window.django.is_mobile ? 'list' : 'table'
     const total = this.state.total_specs || 0
+    if (!this.state.loading && !this.state.specs.length) return null  // nothing to sort: renderNothing says what to do
     return (
       <div className="cs-results-bar">
         <div className="cs-count" aria-live="polite">
           {this.state.loading ? 'Searching…' : `${total.toLocaleString()} ${total === 1 ? 'card' : 'cards'}`}
         </div>
         <div className="cs-tools">
+          <button type="button" className="btn btn-default btn-sm cs-ask" onClick={this.openAI}>Ask the AI</button>
           <label className="cs-sort">
             <span className="sr-only">Sort by</span>
             <select className="form-control input-sm" onChange={this.handleOrderChange} value={this.state.order_by} aria-label="Sort by">
               {order_opts.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select>
-            <button type="button" className="btn btn-default btn-sm" onClick={this.handleAscDescChange}
+            {this.state.order_by !== 'best' && <button type="button" className="btn btn-default btn-sm" onClick={this.handleAscDescChange}
                     aria-label={this.state.order_dir === '' ? 'Ascending; switch to descending' : 'Descending; switch to ascending'}>
               <span className={`glyphicon glyphicon-sort-by-attributes${this.state.order_dir === '' ? '' : '-alt'}`} aria-hidden="true"></span>
-            </button>
+            </button>}
           </label>
+          <select className="form-control input-sm cs-view" aria-label="Card size or list" value={this.state.display === 'images' ? this.state.size : 'list'}
+                  onChange={e => e.target.value === 'list' ? this.handleDisplayChange(listView) : this.handleSize(e.target.value)}>
+            <option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option><option value="list">List</option>
+          </select>
           <div className="btn-group btn-group-sm cs-sizes" role="group" aria-label="Card size">
             {sizes.map(([key, label, name]) => (
               <button type="button" key={key} aria-label={name} aria-pressed={this.state.display === 'images' && this.state.size === key}
@@ -518,6 +593,7 @@ export default class CardSearchApp extends React.Component {
   render() {
     let main_content;
     let order_opts = [
+      {'label': 'Best match', 'value': 'best'},
       {'label': 'Name', 'value': 'name'},
       {'label': 'Color', 'value': 'color'},
       {'label': 'Price', 'value': 'price'},
@@ -543,15 +619,14 @@ export default class CardSearchApp extends React.Component {
     } else if (!this.state.llm_seached && this.state.tab_type === 2) {
       main_content = <></>
     } else if (!specs.length) {
-      main_content = <p style={{'height': '500px'}}>No cards found</p>
+      main_content = this.renderNothing()
     } else if (this.state.tab_type === 2) {
       // The AI tab has one view, like the draft page's card grid (the user, 2026-11-27); no images/table toggle.
-      main_content = <LLMResults specs={specs} votes={this.state.llm_votes} onVote={this.sendFeedback}
+      main_content = <LLMResults specs={specs} votes={this.state.llm_votes} onVote={this.sendFeedback} buy={this.buyLinks}
                                  feedback_enabled={this.state.feedback_enabled} />
     } else {
       if (this.state.display === 'images') {
-        main_content = <CardImages specs={specs} choices={this.state.choices} feedbackCB={feedbackCB} feedback_enabled={this.state.feedback_enabled} votes={this.state.llm_votes}
-                                   width={(isPhone() ? PHONE_SIZES : SIZES)[this.state.size]} fluid backsides={this.state.backsides} rank_label={''} />;
+        main_content = <LLMResults specs={specs} buy={this.buyLinks} size={(isPhone() ? PHONE_SIZES : SIZES)[this.state.size]} />;
       }
       if (this.state.display === 'table') {
         main_content = <CardTable specs={specs} choices={this.state.choices} backsides={this.state.backsides} 
@@ -575,23 +650,21 @@ export default class CardSearchApp extends React.Component {
       )
     }
     
-    const tabs = [[1, 'Search'], [2, 'AI search']]
     return (
       <div className="cs-app">
-        <ul className="nav nav-tabs cs-tabs" role="tablist">
-          {tabs.map(([key, title]) => (
-            <li role="presentation" key={key} className={this.state.tab_type === key ? 'active' : ''}>
-              <a href="#" role="tab" aria-selected={this.state.tab_type === key}
-                 onClick={e => { e.preventDefault(); this.handleTabTypeChange(key) }}>{title}</a>
-            </li>
-          ))}
-        </ul>
         {this.state.tab_type === 1 ?
-          <SearchChips filters={this.state.filters} choices={this.state.choices} filterChange={this.handleFilterChange}
-                       resetFilters={this.resetFilters} onApply={this.applyFilters} onMenuClose={this.applyFilters}
-                       disabled={false} />
+          <div>
+            <SearchChips filters={this.state.filters} choices={this.state.choices} filterChange={this.handleFilterChange}
+                         resetFilters={this.resetFilters} onApply={this.applyFilters} onMenuClose={this.applyFilters}
+                         disabled={false} />
+            {!this.state.loading && <ReadAs words={this.state.words} dropped={this.state.dropped} onDrop={this.dropWord} onRestore={this.restoreWord} />}
+            {!this.state.loading && this.state.specs.length > 0 &&
+              <NextSearches words={this.state.words} other={this.state.other} suggestion={this.trySearch()} onSearch={this.runSearch} />}
+          </div>
           :
-          <div className="row"><div className="col-lg-6 col-xs-12">
+          <div className="row"><div className="col-xs-12">
+            <button type="button" className="btn btn-default btn-sm cs-back" onClick={() => this.handleTabTypeChange(1)}>‹ Back to card search</button>
+          </div><div className="col-lg-6 col-xs-12">
             <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs}
                         filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
           </div></div>

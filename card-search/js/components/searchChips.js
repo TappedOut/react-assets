@@ -86,6 +86,49 @@ class OptionList extends React.Component {
   }
 }
 
+// Next to the results: what players call the idea, with decks of it; sharper versions of the search; or a search to try, a
+// different one each time (all from the server: tapped/mtg/card_words.py). A tap runs the search it shows.
+export const NextSearches = ({words, other, suggestion, onSearch}) => {
+  const {sharper = [], called = []} = words || {}
+  return (
+    <div className="cs-hints">
+      {called.filter(c => !c.said || c.url).map(c => (
+        <p key={c.word} className="cs-called">{!c.said && <span>Players call this <b>{c.word}</b></span>}{!c.said && c.url && ' · '}{c.url && <a href={c.url}>{c.text}</a>}</p>
+      ))}
+      {sharper.length > 0 &&
+        <p className="cs-sharper"><span className="cs-hints-label">More exactly</span>{sharper.map(s => (
+          <button type="button" key={s.q} className="cs-hint" onClick={() => onSearch(s.q)}>{s.label}</button>
+        ))}</p>}
+      {other && <p><span className="cs-hints-label">Or did you mean</span><button type="button" className="cs-hint" onClick={() => onSearch(other)}>{other}</button></p>}
+      {!sharper.length && !other && suggestion &&
+        <p><span className="cs-hints-label">Try</span><button type="button" className="cs-hint" onClick={() => onSearch(suggestion)}>{suggestion}</button></p>}
+    </div>
+  )
+}
+
+// What the words in the box were read as (the server's `words`: tapped/mtg/card_words.py), each one removable; a removed
+// one can be put back. Only there when no card is called what was typed.
+export const ReadAs = ({words, dropped, onDrop, onRestore}) => {
+  const read = (words && words.read) || []
+  const unused = (words && words.unused) || []
+  if (!read.length && !dropped.length) return null
+  return (
+    <div className="cs-read" role="group" aria-label="What your words were read as">
+      <span className="cs-read-label">Read as</span>
+      {read.map(label => (
+        <span className="cs-chip-wrap" key={label}>
+          <span className="cs-chip on">{label}</span>
+          <button type="button" className="cs-chip-x" aria-label={`Remove ${label}`} onClick={() => onDrop(label)}>×</button>
+        </span>
+      ))}
+      {dropped.map(label => (
+        <button type="button" key={label} className="cs-chip cs-dropped" aria-label={`Put back ${label}`} onClick={() => onRestore(label)}>+ {label}</button>
+      ))}
+      {unused.length > 0 && <span className="cs-unused">Not used: {unused.join(', ')}</span>}
+    </div>
+  )
+}
+
 export default class SearchChips extends React.Component {
   state = {open: null}
   chips = {}
@@ -211,7 +254,7 @@ export default class SearchChips extends React.Component {
       <div className="cs-search" ref={n => { this.node = n }}>
         <div className="cs-bar">
           <span className="glyphicon glyphicon-search cs-bar-icon" aria-hidden="true"></span>
-          <input type="search" name="name" className="cs-bar-input" placeholder="Search cards by name" aria-label="Search cards by name"
+          <input type="search" name="name" className="cs-bar-input" placeholder="Name, or what it does" aria-label="Search cards by name, or by what they do"
                  value={f.name} onChange={e => this.props.filterChange('name', e.target.value)} disabled={this.props.disabled}
                  autoComplete="off" />
           {f.name && <button type="button" className="cs-bar-clear" aria-label="Clear the search" onClick={() => this.clear(['name'])}>×</button>}

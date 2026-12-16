@@ -10,13 +10,14 @@ export default class Names extends React.Component {
   state = {names: [], open: false}
   asked_nr = 0
 
-  componentDidMount() { document.addEventListener('keydown', this.onKey); document.addEventListener('mousedown', this.onOutside) }
+  componentDidMount() { document.addEventListener('keydown', this.onKey); document.addEventListener('mousedown', this.onOutside); document.addEventListener('focusin', this.onOutside) }
 
   componentWillUnmount() {
     this.ask.cancel()
     this.asked_nr++
     document.removeEventListener('keydown', this.onKey)
     document.removeEventListener('mousedown', this.onOutside)
+    document.removeEventListener('focusin', this.onOutside)
   }
 
   // Only typing opens it: a tapped suggestion or a link fills the box too, and those have their own results.
@@ -43,6 +44,7 @@ export default class Names extends React.Component {
   }
 
   onKey = (e) => {
+    if (e.isComposing) return  // a Japanese or Chinese keyboard is still building the word
     if (e.key === 'Escape' && this.state.open && this.state.names.length) e.preventDefault()  // it would also empty the search box
     if (e.key === 'Escape' || (e.key === 'Enter' && e.target.classList.contains('cs-bar-input'))) this.close()
   }

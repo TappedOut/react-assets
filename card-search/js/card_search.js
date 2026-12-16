@@ -113,6 +113,8 @@ class AiWeek extends React.Component {
 
 export default class CardSearchApp extends React.Component {
   asked_nr = 0  // an answer that comes back after a newer question is not shown
+  ai_nr = 0  // the same for the AI, which has its own "still thinking" too: Back leaves it running
+  ai_week_nr = 0
   typed_for_ai = ''
   words_for = null  // the typed text state.words belongs to
 
@@ -134,7 +136,7 @@ export default class CardSearchApp extends React.Component {
       tab_type: llm_default ? 2 : 1,
       page: 1,
       loading: llm_default ? false : true,
-      disable_main_inputs: !llm_default,
+      ai_loading: false,
       display: 'images',
       vendors: ['tcg'],
       api_error: '',
@@ -211,7 +213,8 @@ export default class CardSearchApp extends React.Component {
     const key = JSON.stringify(question)
     // the same search as last time keeps the question as the visitor may have changed it there
     if ((question.semantic_query || question.hard_query) && key !== this.typed_for_ai) {
-      this.setState(s => ({llm_filters: {...s.llm_filters, ...question}, llm_seached: false, llm_specs: [], llm_api_error: ''}))
+      this.ai_nr++  // an answer still on its way is for the old question
+      this.setState(s => ({llm_filters: {...s.llm_filters, ...question}, llm_seached: false, llm_specs: [], llm_api_error: '', ai_loading: false}))
     }
     this.typed_for_ai = key
     this.opened_ai = true
@@ -321,12 +324,10 @@ export default class CardSearchApp extends React.Component {
       const q = filtersToQuery(filters, window.location.search)
       window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash)
     }
-    let initial = {disable_main_inputs: true}
     if (page === 1) {
-      initial.loading = true
+      this.setState({loading: true})
       this.debounced_get_cards.cancel()  // one still waiting for the typing to stop would replace this one
     }
-    this.setState(initial)
     const asked = ++this.asked_nr
     let get_params = `?p=${page}&words=1`
     if (filters && filters.name) this.state.dropped.forEach(label => { get_params += `&drop=${encodeURIComponent(label)}` })
@@ -359,7 +360,6 @@ export default class CardSearchApp extends React.Component {
           words: response.data.words ? {...(get_choices ? {} : this.state.words), ...response.data.words} : null,
           other: get_choices ? response.data.other || '' : this.state.other,
           loading: false,
-          disable_main_inputs: false,
           page: page + 1,
           api_error: ''
         })
@@ -377,16 +377,15 @@ export default class CardSearchApp extends React.Component {
   getLLMCards = () => {
     if (!this.state.llm_filters.semantic_query && !this.state.llm_filters.hard_query) {
       this.setState({
-        loading: false,
-        disable_main_inputs: false,
+        ai_loading: false,
         llm_api_error: 'Describe what the card does, or its cost, colour or type.'
       })
       return
     }
     this.setState({
-      disable_main_inputs: true,
-      loading: true,
+      ai_loading: true,
       llm_seached: true,
+      llm_specs: [],  // if this one fails, the last question's cards don't stay under it
       llm_votes: {},  // answers belong to one search
       ai_view: AI_VIEW
     })
@@ -394,17 +393,22 @@ export default class CardSearchApp extends React.Component {
     rememberAsked(link)
     window.history.replaceState(null, '', window.location.pathname + window.location.search + link)  // to share, and for reload
     const get_params = this.buildFilterGET(this.state.llm_filters)
+    const nr = ++this.ai_nr
+    const setWeek = week => {  // also from a late answer (that search was used), but never over a newer count
+      if (nr < this.ai_week_nr) return
+      this.ai_week_nr = nr
+      this.setState({ai_week: {week, asked}})
+    }
     const asked = {q: this.state.llm_filters.semantic_query, details: this.state.llm_filters.hard_query}
     axios.get(
       `${LLM_CARD_SEARCH_API}?${get_params}`,
     ).then(
       response => {
-        const specs = response.data.results
+        setWeek(response.data.week)
+        if (nr !== this.ai_nr) return
         this.setState({
-          llm_specs: specs,
-          ai_week: {week: response.data.week, asked},
-          loading: false,
-          disable_main_inputs: false,
+          llm_specs: response.data.results,
+          ai_loading: false,
           llm_api_error: ''
         })
       },
@@ -413,11 +417,12 @@ export default class CardSearchApp extends React.Component {
         // to this question. Otherwise the API's own message (weekly limit 400, 429, unavailable 503...).
         const response = error && error.response
         const week = response && response.data && response.data.week
+        if (week) setWeek(week)
+        if (nr !== this.ai_nr) return
         if (week && week.offer && window.tpAiWeek) {  // the week is used up: the offer says so, in place of an error
-          this.setState({loading: false, disable_main_inputs: false, llm_api_error: '', llm_specs: [], llm_seached: false, ai_week: {week, asked}})
+          this.setState({ai_loading: false, llm_api_error: '', llm_specs: [], llm_seached: false})
           return
         }
-        if (week) this.setState({ai_week: {week, asked}})
         let error_msg = 'Error getting card info. Please refresh the page.'
         if (response && (response.status === 401 || response.status === 403)) {
           const back = window.location.pathname + window.location.search + window.location.hash
@@ -426,8 +431,7 @@ export default class CardSearchApp extends React.Component {
           error_msg = response.data.error
         }
         this.setState({
-          loading: false,
-          disable_main_inputs: false,
+          ai_loading: false,
           llm_api_error: error_msg
         })
       }
@@ -539,7 +543,7 @@ export default class CardSearchApp extends React.Component {
       keywords: [],
       sets: []
     }
-    this.setState({filters: empty, dropped: [], disable_main_inputs: true},
+    this.setState({filters: empty, dropped: []},
       () => this.get_cards(empty, `${this.state.order_dir}${this.state.order_by}`, 1, true))
   }
 
@@ -606,7 +610,7 @@ export default class CardSearchApp extends React.Component {
   renderResultsBar = (order_opts) => {
     if (this.state.tab_type === 2) {
       const all = this.state.llm_specs, nr = aiCards(all, this.state.ai_view).length
-      if (!this.state.llm_seached || this.state.loading || !all.length) return null
+      if (!this.state.llm_seached || this.state.ai_loading || !all.length) return null
       return (
         <div className="cs-results-bar">
           <h2 className="cs-ai-head">The AI's picks <small>{nr === all.length ? nr : `${nr} of ${all.length}`} {all.length === 1 ? 'card' : 'cards'}</small></h2>
@@ -697,7 +701,7 @@ export default class CardSearchApp extends React.Component {
       feedbackCB = this.sendFeedback
     }
 
-    if (this.state.loading) {
+    if (this.state.tab_type === 2 ? this.state.ai_loading : this.state.loading) {
       // Hold a screen while results load, so the footer below doesn't show and then jump down when they arrive
       // (Lighthouse mobile CLS). The loaded page is unchanged.
       main_content = <div style={{minHeight: '100vh'}}><Progress /></div>
@@ -756,7 +760,7 @@ export default class CardSearchApp extends React.Component {
           <div className="row"><div className="col-xs-12">
             <button type="button" className="btn btn-default btn-sm cs-back" onClick={this.backToSearch}>‹ Back to card search</button>
           </div><div className="col-lg-6 col-xs-12">
-            <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.disable_main_inputs}
+            <FiltersLLM filters={this.state.llm_filters} choices={this.state.choices} disableInputs={this.state.ai_loading}
                         filterChange={this.handleLLMFilterChange} performSearch={this.getLLMCards} />
             <AiWeek answer={this.state.ai_week} />
           </div></div>

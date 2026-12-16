@@ -257,7 +257,7 @@ export default class SearchChips extends React.Component {
           <span className="glyphicon glyphicon-search cs-bar-icon" aria-hidden="true"></span>
           <input type="search" name="name" className="cs-bar-input" placeholder="Name, or what it does" aria-label="Search cards by name, or by what they do"
                  value={f.name} onChange={e => this.props.filterChange('name', e.target.value)} disabled={this.props.disabled}
-                 autoComplete="off" onKeyDown={e => { if (e.key === 'Enter' && f.name) this.props.onApply() }} />
+                 autoComplete="off" onKeyDown={e => { if (e.key === 'Enter' && f.name && !e.nativeEvent.isComposing) this.props.onApply() }} />
           {f.name && <button type="button" className="cs-bar-clear" aria-label="Clear the search" onClick={() => this.clear(['name'])}>×</button>}
           <Names text={f.name} />
         </div>

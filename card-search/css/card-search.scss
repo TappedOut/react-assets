@@ -158,7 +158,7 @@ $accent: #3a7bd5;
   .cs-tools select.input-sm { padding: 5px 4px; max-width: 104px; }
   .cs-count { white-space: nowrap; }
   .cs-results-bar:has(.cs-ai-tools) { flex-wrap: wrap; }
-  .cs-ai-tools { flex-wrap: wrap; }
+  .cs-ai-tools { flex-wrap: wrap; select { min-height: 44px; } }
 }
 
 // A sort select without a direction button (set pages)

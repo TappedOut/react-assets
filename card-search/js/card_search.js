@@ -575,7 +575,7 @@ export default class CardSearchApp extends React.Component {
       )
     }
     
-    const tabs = [[1, 'Search'], [2, 'LLM Search']]
+    const tabs = [[1, 'Search'], [2, 'AI search']]
     return (
       <div className="cs-app">
         <ul className="nav nav-tabs cs-tabs" role="tablist">

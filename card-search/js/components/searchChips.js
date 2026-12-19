@@ -87,6 +87,17 @@ class OptionList extends React.Component {
   }
 }
 
+// The "Try" beside results: a tested search sharing a word with what was typed ("goblin creatures" -> "goblins that make
+// tokens"), or none; an unrelated one looked like part of the answer (newcomer walk 6, 2026-12-18). Same rule as the header's
+// search panel (tappedout _search_panel.html related()).
+const PLAIN = ['that', 'with', 'card', 'cards', 'make', 'makes', 'deck', 'decks', 'what', 'much', 'does', 'from', 'when', 'this', 'your', 'have', 'price', 'under']
+export const relatedSearch = (text, searches) => {
+  const typed = (text || '').toLowerCase()
+  const stems = typed.split(/[^a-z]+/).filter(w => w.length > 3 && PLAIN.indexOf(w) < 0).map(w => w.slice(0, 5))
+  return (searches || []).find(q => q.toLowerCase() !== typed &&
+    q.toLowerCase().split(' ').some(w => w.length > 3 && stems.indexOf(w.slice(0, 5)) >= 0)) || ''
+}
+
 // Next to the results: what players call the idea, with decks of it; sharper versions of the search; or a search to try, a
 // different one each time (all from the server: tapped/mtg/card_words.py). A tap runs the search it shows.
 export const NextSearches = ({words, other, suggestion, onSearch}) => {

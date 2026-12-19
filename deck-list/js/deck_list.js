@@ -237,8 +237,8 @@ export default class DeckListApp extends React.Component {
       <div style={{"margin-bottom": "15px"}} className="row">
         <div className="col-lg-2 col-md-2 col-xs-7">
           <div className="btn-group" role="group" style={{'display': 'flex'}}>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('table')} disabled={this.state.display === 'table'}>Table</button>
-            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('cards')} disabled={this.state.display === 'cards'}>Cards</button>
+            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('table')} disabled={this.state.display === 'table'}>List</button>
+            <button className="btn btn-default btn-sm" style={{'flex': 1}} onClick={() => this.handleDisplayChange('cards')} disabled={this.state.display === 'cards'}>Pictures</button>
           </div>
         </div>
         <div className="col-lg-2 col-md-2 col-xs-5">

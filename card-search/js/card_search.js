@@ -4,7 +4,7 @@ import InfiniteScroll from 'react-infinite-scroll-component';
 import Cookies from "js-cookie";
 import CardTable from '../../set-detail/js/components/cardTable.js';
 import CardList from '../../set-detail/js/components/cardList.js';
-import SearchChips, {NextSearches, ReadAs, activeCount} from "./components/searchChips.js";
+import SearchChips, {NextSearches, ReadAs, activeCount, relatedSearch} from "./components/searchChips.js";
 import FiltersLLM from "./components/filtersLLM.js"
 import LLMResults from "./components/llmResults.js"
 import {AI_VIEW, AiTools, aiCards, questionFor} from "./components/aiCards.js"
@@ -754,7 +754,8 @@ export default class CardSearchApp extends React.Component {
                          disabled={false} />
             {!this.state.loading && <ReadAs words={this.state.words} dropped={this.state.dropped} onDrop={this.dropWord} onRestore={this.restoreWord} />}
             {!this.state.loading && this.state.specs.length > 0 &&
-              <NextSearches words={this.state.words} other={this.state.other} suggestion={this.trySearch()} onSearch={this.runSearch} />}
+              <NextSearches words={this.state.words} other={this.state.other} onSearch={this.runSearch}
+                            suggestion={this.state.filters.name ? relatedSearch(this.state.filters.name, SUGGESTIONS) : this.trySearch()} />}
           </div>
           :
           <div className="row"><div className="col-xs-12">

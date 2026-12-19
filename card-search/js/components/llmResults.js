@@ -12,6 +12,18 @@ import { cardSrcSet } from '../../../set-detail/js/components/cardImage.js';
 // the grid asks; a card's Yes/No shows when the pointer is over it or focus is inside it (still in the tab order and
 // read by screen readers, only transparent until then; it stays once voted). On touch screens it's in the large
 // view instead. The vote data is the same as before (onVote(pk, 'correct' | 'incorrect' | 'clear')).
+// The next step in place, from the large view (find-things step 4, 2026-12-19): "+ Add to deck" is the site's own box
+// (tappedout base-next.js listens for .cardadd-btn on the body; the header search panel uses it the same way), and logged
+// out it is the login page, which says why. "Decks with it": the deck index keeps each deck's cards as the card page's slug.
+export const decksWith = (spec) => {
+  const m = /\/mtg-card\/([^/?#]+)/.exec((spec && spec.url) || '')
+  return m ? `/mtg-decks/search/?cards=${encodeURIComponent(decodeURIComponent(m[1]).toLowerCase())}&o=-rating` : null
+}
+const member = () => {  // the header's account icon shows only to someone logged in
+  const i = document.querySelector('#iconz a[aria-label="Your account"]')
+  return !!i && !!i.getClientRects().length
+}
+
 const CSS = `
 .llm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 140px), 100%), 1fr)); gap: 16px 14px;
   margin: 4px 0 24px; padding: 0; list-style: none; }
@@ -41,7 +53,7 @@ const CSS = `
 .llm-meta .llm-price { flex: none; }
 .llm-overlay { position: fixed; z-index: 1050; inset: 0; display: grid; place-content: center; justify-items: center;
   gap: 14px; padding: 16px; background: rgba(8, 10, 13, .93); cursor: zoom-out; overflow-y: auto; place-content: safe center; }
-.llm-overlay img { width: min(86vw, 400px, max(150px, calc((100vh - 310px) * .716))); width: min(86vw, 400px, max(150px, calc((100dvh - 310px) * .716))); border-radius: 4.8% / 3.5%; box-shadow: 0 30px 80px #000; }
+.llm-overlay img { width: min(86vw, 400px, max(150px, calc((100vh - 364px) * .716))); width: min(86vw, 400px, max(150px, calc((100dvh - 364px) * .716))); border-radius: 4.8% / 3.5%; box-shadow: 0 30px 80px #000; }
 .llm-overlay a { color: #e3b85f; font-size: 15px; }
 .llm-overlay:focus { outline: none; }
 @media (max-width: 600px) { .llm-cards { gap: 12px 10px; } }
@@ -57,6 +69,8 @@ const CSS = `
   .llm-hint .llm-pointer, .llm-cards .llm-vote { display: none; }
 }
 .llm-overlay .llm-vote { width: min(86vw, 400px); cursor: auto; }
+.llm-overlay .llm-next { display: flex; gap: 10px; width: min(86vw, 400px); }
+.llm-overlay .llm-next > * { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; }
 `
 
 const price = (spec) => {
@@ -168,6 +182,16 @@ export default class LLMResults extends React.Component {
             {shown.image && <img src={shown.image_large || shown.image} alt={shown.name} />}
             {other && <button type="button" className="btn btn-default llm-flip" onClick={e => { e.stopPropagation(); this.setState(s => ({back: !s.back})) }}>
               Flip to {(this.state.back ? zoomed : other).name}</button>}
+            <div className="llm-next">
+              {member() ?
+                // no stopPropagation: the site's body listener opens its box first (React 16 listens on the document,
+                // above the body), then the overlay's own click closes this view
+                <button type="button" className="btn btn-default tp-act cardadd-btn" data-name={zoomed.name}>+ Add to deck</button> :
+                <a className="btn btn-default tp-act" href={`/accounts/log-in/?next=${encodeURIComponent(zoomed.url)}&why=deck`}
+                   onClick={e => e.stopPropagation()}>+ Add to deck</a>}
+              {decksWith(zoomed) &&
+                <a className="btn btn-default tp-act" href={decksWith(zoomed)} rel="nofollow" onClick={e => e.stopPropagation()}>Decks with it</a>}
+            </div>
             <a href={zoomed.url} onClick={e => e.stopPropagation()}>{zoomed.name}: card page, prices and decks</a>
             {buy && <div className="llm-buys">{this.buys(zoomed)}</div>}
             {onVote &&
